@@ -102,9 +102,10 @@ redirect sources and the sitemap.
 - **A stamp that cannot be read:** the cache is bypassed.
 - Failures are not cached, and an expired answer is never served when the source fails.
 
-ContentDesigner keeps rendered pages in its own cache (`ContentDesigner:RenderCacheMinutes`, 10 by default), keyed by
-publication time and design version. From its code, a change that touches neither, such as a new translation, may stay
-old on a designed page for that long. A takedown does not: ContentDesigner asks Content first.
+ContentDesigner also caches rendered pages (`ContentDesigner:RenderCacheMinutes`, 10 by default). It announces no
+event for edits to a block template or for setting changes, so those can take that long. Versions before
+[ContentDesigner pull request 17](https://github.com/soft-square-net/ModularBlazor.Module.ContentDesigner/pull/17)
+may also keep a new translation or address that long. A takedown is never delayed: ContentDesigner asks Content first.
 
 The module also records which posts were taken down, so that their AMP addresses answer 410. A post taken down before
 the module was installed answers 404 there. Its page address still answers 410, because Content knows it.
@@ -112,8 +113,8 @@ the module was installed answers 404 there. Its page address still answers 410, 
 ## Canonical links
 
 The default template's canonical link is the post's address on the site, and its AMP link is
-`/amp/{publicId}/{slug}`. A designed page carries ContentDesigner's own links (`ContentDesigner:SiteBaseUrl`,
-`ContentDesigner:AmpUrlTemplate`). Those must point at these addresses.
+`/amp/{publicId}/{slug}`. A designed page carries ContentDesigner's own links. With ContentDesigner pull request 17,
+set `ContentDesigner:SiteBaseUrl` to the site's address and both point here. Earlier versions link to the APIs.
 
 ## Layout and building
 
