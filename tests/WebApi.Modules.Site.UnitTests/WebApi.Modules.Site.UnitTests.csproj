@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests of UseCases: the pages, the default template and its sanitizer, the sitemap and the cache, over a
+       fake source. No database, no host. -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi.Modules.Site.UseCases\WebApi.Modules.Site.UseCases.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,34 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using soft.square.net.WebApi.Data;
+using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
+using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
+using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
+using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+
+namespace soft.square.net.WebApi.Modules.Site.Infrastructure;
+
+public static class InfrastructureServiceExtensions
+{
+    /// <summary>
+    /// The module's data access and its source, in the module's own container: the tenant DbContext (the cache stamp and
+    /// the publication records), the integration inbox, and <see cref="ISiteSource"/>: Content's and ContentDesigner's
+    /// anonymous APIs behind the cache. A Readers source replaces <see cref="ContentSiteSource"/> here.
+    /// </summary>
+    public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddTenantDbContext<SiteDbContext>();
+        services.AddIntegrationEvents<SiteDbContext>(o => o.Source = "site");
+        services.AddScoped<SiteState>();
+        services.AddScoped<ISiteState>(sp => sp.GetRequiredService<SiteState>());
+        services.AddScoped<ICacheStamps>(sp => sp.GetRequiredService<SiteState>());
+
+        services.AddSingleton<SiteHttpClient>();
+        services.AddScoped<ContentSiteSource>();
+        services.AddScoped<ISiteSource>(sp =>
+            ActivatorUtilities.CreateInstance<CachingSiteSource>(sp, sp.GetRequiredService<ContentSiteSource>()));
+        return services;
+    }
+}

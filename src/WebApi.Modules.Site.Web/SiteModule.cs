@@ -1,0 +1,36 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using soft.square.net.WebApi.Contracts;
+using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.Web.Configurations;
+
+namespace soft.square.net.WebApi.Modules.Site.Web;
+
+/// <summary>
+/// The module: its manifest and its services. This is the composition root: the runtime creates it, reads the manifest
+/// and calls <see cref="ConfigureServices"/> on the module's own container; the endpoints are in
+/// <see cref="SiteRoutes"/>, mapped under <c>/api/site</c>. It has no permissions: everything it serves is public.
+/// </summary>
+public sealed class SiteModule : IRuntimeModule
+{
+    public ModuleManifest Manifest { get; } = new("site", "Site", "0.1.0", "site")
+    {
+        Description = "Site: the public, server-rendered pages of published posts, their AMP pages, redirects, sitemap.xml and robots.txt.",
+        // ApiBaseUrl is the gateway, for Content and ContentDesigner. Empty: the pages answer 503 until it is set.
+        DefaultSettings = new Dictionary<string, string?>
+        {
+            ["Site:ApiBaseUrl"] = "",
+            ["Site:CacheSeconds"] = "60",
+            ["Site:StampCheckSeconds"] = "2",
+            ["Site:CacheSizeMegabytes"] = "64",
+            ["Site:BrowserCacheSeconds"] = "0",
+            ["Site:DefaultCulture"] = "en",
+            ["Site:PublicBaseUrl"] = "",
+            ["Site:RequestTimeoutSeconds"] = "10"
+        },
+        // Integration event patterns this module handles: the host binds the module's queue to them at install.
+        Subscriptions = SiteSubscriptions.All
+    };
+
+    public void ConfigureServices(IServiceCollection services, IConfiguration settings) => services.AddServiceConfigs(settings);
+}

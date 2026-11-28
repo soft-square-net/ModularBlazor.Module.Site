@@ -1,0 +1,43 @@
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+
+namespace soft.square.net.WebApi.Modules.Site.UseCases.Caching;
+
+/// <summary>
+/// An <see cref="ISiteSource"/> behind the <see cref="SiteCache"/> (scoped). Every key carries the tenant, its cache
+/// stamp and the language. "Not found" answers are kept too: the next publication retires them with the rest.
+/// </summary>
+public sealed class CachingSiteSource(ISiteSource source, SiteCache cache, ICacheStamps stamps, ITenantContext tenant) : ISiteSource
+{
+    public Task<SiteResolution> ResolveAsync(string path, string? culture, CancellationToken ct) =>
+        CachedAsync("resolve", culture, path,
+            r => (r.Location?.Length ?? 0) + (r.Post is null ? 0 : Size(r.Post)),
+            token => source.ResolveAsync(path, culture, token), ct);
+
+    public Task<SitePost?> GetPostAsync(string publicId, string? culture, CancellationToken ct) =>
+        CachedAsync<SitePost?>("post", culture, publicId, p => Size(p!),
+            token => source.GetPostAsync(publicId, culture, token), ct);
+
+    public Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct) =>
+        CachedAsync<string?>(view == SiteView.Amp ? "amp" : "view", culture, publicId, html => html!.Length,
+            token => source.GetViewAsync(publicId, culture, view, token), ct);
+
+    public Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct) =>
+        CachedAsync("list", null, $"{page}/{pageSize}",
+            list => list.Items.Sum(i => 100 + i.Addresses.Sum(a => a.Path.Length + 20)),
+            token => source.ListPublishedAsync(page, pageSize, token), ct);
+
+    private async Task<T> CachedAsync<T>(string kind, string? culture, string id, Func<T, int> size,
+        Func<CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        var tenantId = tenant.Required.Id;
+        if (!cache.Enabled || await cache.StampAsync(tenantId, stamps, ct) is not { } stamp)
+            return await read(ct);
+        // What comes from a request (the language and the address) has no line break: both are checked before this.
+        var key = $"{tenantId}\n{stamp:n}\n{kind}\n{culture}\n{id}";
+        return await cache.GetAsync(key, size, () => read(CancellationToken.None), ct);
+    }
+
+    private static int Size(SitePost post) =>
+        post.Title.Length + (post.Body?.Length ?? 0) + (post.Summary?.Length ?? 0) + post.Document.GetRawText().Length;
+}

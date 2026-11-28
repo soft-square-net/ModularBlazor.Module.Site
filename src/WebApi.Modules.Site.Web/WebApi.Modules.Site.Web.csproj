@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
+
+  <!--
+    Web: the module's entry assembly and composition root, the one the runtime loads. It holds the IRuntimeModule
+    (SiteModule.cs), the service registration (Configurations/) and the one HTTP endpoint (PublicPage.cs), mapped by
+    SiteRoutes, the module's only ICarterModule. References UseCases and Infrastructure (to register them).
+
+    Not referenced by the WebApi: zip this project's build output (bin/<Configuration>/net10.0, which holds every
+    layer and the private packages) and upload it to POST /api/admin/modules, or let a playground load it.
+
+    The Module SDK treats it as a single-project module (Carter, WebApi.Contracts, ASP.NET Core). ModuleUsesData adds
+    WebApi.Data and the host's EF Core packages as compile-only references. EnableDynamicLoading writes the .deps.json
+    the module loader resolves with.
+  -->
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ModuleUsesData>true</ModuleUsesData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WebApi.Modules.Site.UseCases\WebApi.Modules.Site.UseCases.csproj" />
+    <ProjectReference Include="..\WebApi.Modules.Site.Infrastructure\WebApi.Modules.Site.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
