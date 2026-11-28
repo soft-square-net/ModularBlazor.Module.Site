@@ -53,8 +53,9 @@ The platform needs no route at the root. The gateway rewrites the **site's host 
 
 | On the site host | Goes to |
 | --- | --- |
-| `/_content/**` | unchanged, to the host that serves the MudTail static files. **The WebApi answers 401** there; in the platform's labs the files come with the Blazor web client. Designed pages link their stylesheets there |
+| `/_content/**` | unchanged, to a static host that has the MudTail stylesheets. Designed pages link them there. See [below](#stylesheets-of-designed-pages): no platform host has them today |
 | `/api/storage/public/**` | unchanged, to the WebApi (public images of designed pages) |
+| `/api/storage/links/**` | unchanged, to the WebApi. On Storage's local disk, a public image redirects to this path on the same host name |
 | everything else, `/{path}` | the WebApi at `/api/site/web/{path}`, query kept |
 
 On every site route the gateway **removes a client's `X-Tenant` header**, so the host name alone chooses the tenant. It
@@ -62,16 +63,40 @@ keeps `X-Forwarded-Host` and `X-Forwarded-Proto` (YARP's default). Do not expose
 unless you mean to. In YARP's Aspire configuration:
 
 ```csharp
-yarp.AddRoute("/{**catch-all}", webApi).WithMatchHosts(siteHosts).WithOrder(2)
+yarp.AddRoute("/{**catch-all}", webApi).WithMatchHosts(siteHosts).WithOrder(-1)
     .WithTransformPathPrefix("/api/site/web")
     .WithTransformRequestHeaderRemove("X-Tenant");
-yarp.AddRoute("/_content/{**catch-all}", staticFiles).WithMatchHosts(siteHosts).WithOrder(1);
-yarp.AddRoute("/api/storage/public/{**catch-all}", webApi).WithMatchHosts(siteHosts).WithOrder(1)
-    .WithTransformRequestHeaderRemove("X-Tenant");
+yarp.AddRoute("/_content/{**catch-all}", staticFiles).WithMatchHosts(siteHosts).WithOrder(-2);
+foreach (var path in new[] { "/api/storage/public/{**catch-all}", "/api/storage/links/{**catch-all}" })
+    yarp.AddRoute(path, webApi).WithMatchHosts(siteHosts).WithOrder(-2)
+        .WithTransformRequestHeaderRemove("X-Tenant");
 ```
+
+**The order values must stay below every other route's.** A route without an order has order 0, and the lower order
+wins even over a route that names a host. With positive orders next to the platform's `/{**catch-all}`, no site route
+is used: pages answer 401 and the whole WebApi is reachable on the site's host name.
+
+Public images need Module.Storage with
+[pull request 6](https://github.com/soft-square-net/ModularBlazor.Module.Storage/pull/6). Earlier versions redirect
+readers to the host name the WebApi replica saw, which behind a gateway is an internal one.
 
 Add each site host name to its tenant's **Hosts** on the Tenants page. The platform resolves the tenant from that.
 Links inside the default template are paths from the site's root, so they work on every host name.
+
+### Stylesheets of designed pages
+
+ContentDesigner's default `Stylesheets` are `/_content/soft.square.net.UI.MudTail/css/...`. With Platform
+1.0.0-preview.10, neither the WebApi nor the Blazor web client host serves these paths (the client gets MudTail
+through the client-modules API). Until the platform does, put a copy of its `modules/client/UI.MudTail/wwwroot/css`
+folder on a static host as `/_content/soft.square.net.UI.MudTail/css`, and copy it again with each platform upgrade.
+
+### Other settings for designed pages
+
+- `ContentDesigner:SiteBaseUrl`: the site's address, `{tenant}` allowed ([canonical links](#canonical-links)).
+- `ContentDesigner:AssetUrlTemplate`: `/api/storage/public/{tenant}/{id}`, with the images in a public Storage folder.
+  Anyone who has a file's id can read it there, even before the post is published.
+- `ContentDesigner:ServiceAuthority`, `ServiceClientId` and `ServiceClientSecret`, and in **each tenant** a
+  `dynamicfields.read` grant for that client: needed for JSON-LD on public pages.
 
 ## Settings
 
