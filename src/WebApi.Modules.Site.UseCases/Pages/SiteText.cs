@@ -1,0 +1,50 @@
+namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
+
+/// <summary>The words the site itself writes, in English and Arabic, and the direction of a language.</summary>
+public sealed record SiteText(string Culture, string Published, string NotFoundTitle, string NotFoundText,
+    string GoneTitle, string GoneText, string UnavailableTitle, string UnavailableText)
+{
+    private static SiteText English { get; } = new("en", "Published",
+        "Page not found", "There is no page at this address.",
+        "No longer available", "This page has been removed.",
+        "Temporarily unavailable", "Please try again in a moment.");
+
+    private static SiteText Arabic { get; } = new("ar", "تاريخ النشر",
+        "الصفحة غير موجودة", "لا توجد صفحة في هذا العنوان.",
+        "لم تعد متاحة", "تمت إزالة هذه الصفحة.",
+        "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.");
+
+    /// <summary>Arabic for an Arabic language, English for every other.</summary>
+    public static SiteText For(string culture) => LanguageOf(culture) == "ar" ? Arabic : English;
+
+    /// <summary>"rtl" for Arabic, Hebrew, Persian, Urdu and the other right-to-left languages.</summary>
+    public static string DirectionOf(string culture) =>
+        LanguageOf(culture) is "ar" or "he" or "fa" or "ur" or "ps" or "sd" or "ug" or "yi" or "dv" or "ckb" ? "rtl" : "ltr";
+
+    /// <summary>
+    /// The language of a page of a post: the translation served, else (the post's own language, which the source does not
+    /// name) one that fits its script: the default culture when it is written the same way, else Arabic or English.
+    /// </summary>
+    public static string CultureOf(string? servedLanguage, string sample, string defaultCulture)
+    {
+        if (SiteAddress.IsCulture(servedLanguage)) return servedLanguage!;
+        int arabic = 0, other = 0;
+        foreach (var c in sample)
+        {
+            if (!char.IsLetter(c)) continue;
+            // Arabic, its supplements and its presentation forms.
+            if (IsArabic(c)) arabic++;
+            else other++;
+        }
+        var rtl = arabic > other;
+        var fallback = SiteAddress.IsCulture(defaultCulture) ? defaultCulture : "en";
+        return DirectionOf(fallback) == (rtl ? "rtl" : "ltr") ? fallback : rtl ? "ar" : "en";
+    }
+
+    // The Arabic block, its supplement and extension, and the two blocks of presentation forms.
+    private static bool IsArabic(int code) =>
+        code is >= 0x0600 and <= 0x06FF or >= 0x0750 and <= 0x077F or >= 0x08A0 and <= 0x08FF
+            or >= 0xFB50 and <= 0xFDFF or >= 0xFE70 and <= 0xFEFF;
+
+    private static string LanguageOf(string culture) => culture.Split('-', 2)[0].ToLowerInvariant();
+}

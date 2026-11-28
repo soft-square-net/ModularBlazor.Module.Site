@@ -1,0 +1,41 @@
+namespace soft.square.net.WebApi.Modules.Site.UseCases;
+
+/// <summary>Module settings (section <c>Site</c>; defaults in the manifest, changed on the Host Modules page).</summary>
+public sealed class SiteOptions
+{
+    /// <summary>
+    /// The gateway's address, where this module calls Content and ContentDesigner (<c>{ApiBaseUrl}/api/content/public/...</c>),
+    /// always anonymously and with the tenant in <c>X-Tenant</c>. Empty (the default): every public page answers 503.
+    /// </summary>
+    public string ApiBaseUrl { get; set; } = "";
+
+    /// <summary>
+    /// How long an answer of Content or ContentDesigner is reused, in seconds (0: never). Publication events retire the
+    /// answers at once; this bounds how stale the site can be when an event is lost or none exists.
+    /// </summary>
+    public int CacheSeconds { get; set; } = 60;
+
+    /// <summary>How often a replica re-reads the tenant's cache stamp, in seconds (0: on every request).</summary>
+    public int StampCheckSeconds { get; set; } = 2;
+
+    /// <summary>The memory the cache may use on one replica, in megabytes (all tenants together). Read at load.</summary>
+    public int CacheSizeMegabytes { get; set; } = 64;
+
+    /// <summary>
+    /// <c>max-age</c> of a page for browsers and CDNs, in seconds. 0 (the default): they revalidate every time, so a
+    /// taken-down post is not served from their copies.
+    /// </summary>
+    public int BrowserCacheSeconds { get; set; }
+
+    /// <summary>The language of a post's own text when its script does not tell, and of error pages.</summary>
+    public string DefaultCulture { get; set; } = "en";
+
+    /// <summary>
+    /// The site's address in <c>sitemap.xml</c> and <c>robots.txt</c>, e.g. <c>https://{tenant}.news.example</c>
+    /// (<c>{tenant}</c> is the tenant id). Empty: the tenant host name the request came on, else the tenant's first host.
+    /// </summary>
+    public string PublicBaseUrl { get; set; } = "";
+
+    /// <summary>How long one call to Content or ContentDesigner may take, in seconds. Read at load.</summary>
+    public int RequestTimeoutSeconds { get; set; } = 10;
+}

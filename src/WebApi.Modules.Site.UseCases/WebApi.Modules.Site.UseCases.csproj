@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
+
+  <!--
+    Use cases: the public site. Sources (ISiteSource, the one door to published data), Caching, Pages (what each address
+    answers, the default template, the sitemap) and Events (the publication events). References Core only.
+    Content.Contracts (the content.* event types) and HtmlSanitizer are private: copied into the module's output and
+    loaded in its own load context, so they unload with it.
+    The name does not end in .Application, so the layer is set here.
+  -->
+
+  <PropertyGroup>
+    <ModuleLayer>Application</ModuleLayer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="soft.square.net.Content.Contracts" Version="$(ContentContractsVersion)" />
+    <PackageReference Include="HtmlSanitizer" Version="$(HtmlSanitizerVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WebApi.Modules.Site.Core\WebApi.Modules.Site.Core.csproj" />
+  </ItemGroup>
+
+</Project>

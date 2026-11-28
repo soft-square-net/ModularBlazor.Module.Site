@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
+
+  <!--
+    Infrastructure: the tenant DbContext (Data/SiteDbContext.cs), the entity mappings (Data/Config), the migrations,
+    one set per engine (Data/Migrations/<Provider>), and the Content implementation of ISiteSource (Http/).
+    References Core, and UseCases whose interfaces it implements.
+    The Module SDK compiles it against WebApi.Data (EF Core, TenantDbContext), provided by the host, and makes it
+    loadable on its own (EnableDynamicLoading), which dotnet-ef needs to add migrations to this project.
+    It is not the entry assembly: WebApi.Modules.Site.Web is.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\WebApi.Modules.Site.Core\WebApi.Modules.Site.Core.csproj" />
+    <ProjectReference Include="..\WebApi.Modules.Site.UseCases\WebApi.Modules.Site.UseCases.csproj" />
+  </ItemGroup>
+
+</Project>
