@@ -53,7 +53,7 @@ The platform needs no route at the root. The gateway rewrites the **site's host 
 
 | On the site host | Goes to |
 | --- | --- |
-| `/_content/**` | unchanged, to a static host that has the MudTail stylesheets. Designed pages link them there. See [below](#stylesheets-of-designed-pages): no platform host has them today |
+| `/_content/**` | unchanged, to the WebApi (the stylesheets designed pages link; see [below](#stylesheets-of-designed-pages)) |
 | `/api/storage/public/**` | unchanged, to the WebApi (public images of designed pages) |
 | `/api/storage/links/**` | unchanged, to the WebApi. On Storage's local disk, a public image redirects to this path on the same host name |
 | everything else, `/{path}` | the WebApi at `/api/site/web/{path}`, query kept |
@@ -66,7 +66,7 @@ unless you mean to. In YARP's Aspire configuration:
 yarp.AddRoute("/{**catch-all}", webApi).WithMatchHosts(siteHosts).WithOrder(-1)
     .WithTransformPathPrefix("/api/site/web")
     .WithTransformRequestHeaderRemove("X-Tenant");
-yarp.AddRoute("/_content/{**catch-all}", staticFiles).WithMatchHosts(siteHosts).WithOrder(-2);
+yarp.AddRoute("/_content/{**catch-all}", webApi).WithMatchHosts(siteHosts).WithOrder(-2);
 foreach (var path in new[] { "/api/storage/public/{**catch-all}", "/api/storage/links/{**catch-all}" })
     yarp.AddRoute(path, webApi).WithMatchHosts(siteHosts).WithOrder(-2)
         .WithTransformRequestHeaderRemove("X-Tenant");
@@ -85,10 +85,18 @@ Links inside the default template are paths from the site's root, so they work o
 
 ### Stylesheets of designed pages
 
-ContentDesigner's default `Stylesheets` are `/_content/soft.square.net.UI.MudTail/css/...`. With Platform
-1.0.0-preview.10, neither the WebApi nor the Blazor web client host serves these paths (the client gets MudTail
-through the client-modules API). Until the platform does, put a copy of its `modules/client/UI.MudTail/wwwroot/css`
-folder on a static host as `/_content/soft.square.net.UI.MudTail/css`, and copy it again with each platform upgrade.
+ContentDesigner's default `Stylesheets` are `/_content/soft.square.net.UI.MudTail/css/...`. From Platform
+1.0.0-preview.17 the **WebApi serves them**: `/_content/{packageId}/**` answers anonymously with the files of the
+active version of a public client module, UI.MudTail among them. Send `/_content/**` on the site hosts to the WebApi
+unchanged (above), to the pool that runs the client-modules module; another pool answers 401 there. Nothing is copied
+by hand: uploading or rolling back UI.MudTail on the `/client-modules` page changes the sites' stylesheets at once.
+
+With Platform 1.0.0-preview.11 to .16, the Blazor web client host serves the two default stylesheets instead: route
+`/_content/soft.square.net.UI.MudTail/css/**` on the site hosts to it. That copy is deprecated and goes in a later
+release. Details: the platform's hosting guide, "Public site stylesheets".
+
+To check a site, request both default stylesheets on a site host without signing in: each answers `200` with
+`Content-Type: text/css`.
 
 ### Other settings for designed pages
 
