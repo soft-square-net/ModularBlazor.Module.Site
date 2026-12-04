@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using soft.square.net.WebApi.Contracts.Messaging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +15,7 @@ using soft.square.net.WebApi.Modules.Site.IntegrationTests.Data;
 using soft.square.net.WebApi.Modules.Site.UseCases;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 using soft.square.net.WebApi.Modules.Site.Web;
@@ -49,6 +52,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddSingleton<SiteCache>();
         services.AddSingleton<RichTextSanitizer>();
         services.AddSingleton<DefaultTemplate>();
+        services.AddScoped<ISiteFormats, SiteFormatsReader>();
         services.AddScoped<SitePages>();
         _app = builder.Build();
         new SiteRoutes().AddRoutes(_app.MapGroup("/api/site"));
@@ -81,13 +85,78 @@ public sealed class PublicRouteTests : IAsyncLifetime
         first.Content.Headers.ContentType!.ToString().ShouldBe("text/html; charset=utf-8");
         first.Headers.CacheControl!.ToString().ShouldBe("public, must-revalidate, max-age=0");
         first.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
-        first.Headers.GetValues("Content-Security-Policy").ShouldBe([DefaultTemplate.PageCsp]);
-        (await first.Content.ReadAsStringAsync(Ct)).ShouldContain("dir=\"rtl\"");
+        // The module's default reader formats (contextual): the chooser's own script may run, and nothing else.
+        first.Headers.GetValues("Content-Security-Policy").ShouldBe([FormatScript.PageCsp(null)]);
+        var body = await first.Content.ReadAsStringAsync(Ct);
+        body.ShouldContain("dir=\"rtl\"");
+        body.ShouldContain($"<script src=\"{FormatScript.Url}\" defer></script>");
         _gateway.Paths[0].ShouldStartWith("/api/content/public/resolve?prefix=news%2Flocal&slug=%D9%85");
 
         var again = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"), ("If-None-Match", first.Headers.ETag!.Tag));
         again.StatusCode.ShouldBe(HttpStatusCode.NotModified);
         (await again.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFormatIsServedNotIndexedAndOnlyWhenThePostsKindHasIt()
+    {
+        var path = "/news/local/" + Uri.EscapeDataString("مرحبا");
+
+        var skim = await Get(path + "?format=full-skim");
+        skim.StatusCode.ShouldBe(HttpStatusCode.OK);
+        skim.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
+        var html = await skim.Content.ReadAsStringAsync(Ct);
+        html.ShouldContain("<meta name=\"robots\" content=\"noindex\"></head>");
+        html.ShouldContain("data-df-display=\"full-skim\"");
+        html.ShouldNotContain("site-formats");
+        _gateway.Paths.ShouldContain("/api/content/public/p1/render?display=full-skim&culture=ar");
+
+        // Cached like any answer: the format is part of the key.
+        await Get(path + "?format=full-skim");
+        _gateway.Paths.Count(p => p.Contains("display=full-skim")).ShouldBe(1);
+
+        (await Get(path + "?format=full-listen")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // the starter layout came back
+        (await Get(path + "?format=full-photo-story")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // not allowed
+        (await Get(path + "?format=card")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var standard = await Get(path + "?format=full&lang=ar");
+        standard.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
+        standard.Headers.Location!.OriginalString.ShouldBe(path + "?lang=ar");
+        var moved = await Get("/news/old?format=full-skim");
+        moved.Headers.Location!.OriginalString.ShouldBe(path + "?format=full-skim");
+    }
+
+    [Fact]
+    public async Task TheChoosersScriptIsKeptForAYear()
+    {
+        var script = await Get(FormatScript.Url);
+
+        script.StatusCode.ShouldBe(HttpStatusCode.OK);
+        script.Content.Headers.ContentType!.ToString().ShouldBe(FormatScript.ContentType);
+        script.Headers.CacheControl!.ToString().ShouldBe("public, max-age=31536000, immutable");
+        var text = await script.Content.ReadAsStringAsync(Ct);
+        text.ShouldContain("sendBeacon");
+        text.ShouldNotContain("/*");
+        Encoding.UTF8.GetByteCount(text).ShouldBeLessThan(6 * 1024);
+    }
+
+    [Fact]
+    public async Task Module_Readers_settings_set_the_mode_of_the_tenants_pages()
+    {
+        var path = "/news/local/" + Uri.EscapeDataString("مرحبا");
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var handler = new FormatSettingsHandler(scope.ServiceProvider.GetRequiredService<ISiteState>());
+            await handler.HandleAsync(new IntegrationEnvelope(Guid.NewGuid(), FormatSettingsHandler.EventType, "acme", "site",
+                DateTimeOffset.UtcNow, "c", "readers", System.Text.Json.JsonSerializer.SerializeToElement(
+                    new { hosts = new[] { "news.example" }, formats = new { consent = "off", exploration = 10, allowed = new[] { "full" } } },
+                    IntegrationEnvelope.JsonOptions)), Ct);
+            await scope.ServiceProvider.GetRequiredService<SiteDbContext>().SaveChangesAsync(Ct);
+        }
+
+        var page = await Get(path);
+        (await page.Content.ReadAsStringAsync(Ct)).ShouldNotContain("site-formats");
+        page.Headers.GetValues("Content-Security-Policy").ShouldBe([DefaultTemplate.PageCsp]);
+        (await Get(path + "?format=full-skim")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -178,6 +247,12 @@ public sealed class PublicRouteTests : IAsyncLifetime
                  "document":{"schemaId":"post.news","content":{},"children":[]},"urlPrefix":"news/local","canonicalPath":"/news/local/مرحبا"}}
                 """, "application/json");
             if (path.StartsWith("/api/content/public/resolve")) return Respond(HttpStatusCode.NotFound, """{"status":404}""", "application/problem+json");
+            // Content's render: the kind has a Skim display; for any other key it falls back to its starter layout.
+            if (path.StartsWith("/api/content/public/p1/render?display="))
+            {
+                var display = path.Contains("display=full-skim&") ? "full-skim" : "starter";
+                return Respond(HttpStatusCode.OK, $"<!doctype html><html lang=\"ar\"><head><title>t</title><link rel=\"canonical\" href=\"/news/local/x\"></head><body><article data-df-display=\"{display}\">{display}</article></body></html>", "text/html");
+            }
             return Respond(HttpStatusCode.NotFound, "", "text/plain");
         }
 

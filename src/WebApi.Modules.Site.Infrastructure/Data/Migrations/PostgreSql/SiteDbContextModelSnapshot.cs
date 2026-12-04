@@ -114,6 +114,43 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Data.Migrations.Pos
                     b.ToTable("cache_stamps", "site");
                 });
 
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.FormatAggregate.FormatPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Allowed")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("character varying(1400)");
+
+                    b.Property<string>("Consent")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Exploration")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("format_policies", "site");
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.PublicationAggregate.PublicationState", b =>
                 {
                     b.Property<int>("Id")

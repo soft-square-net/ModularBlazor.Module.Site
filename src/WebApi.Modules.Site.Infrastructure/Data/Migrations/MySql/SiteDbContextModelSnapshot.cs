@@ -108,6 +108,41 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Data.Migrations.MyS
                     b.ToTable("site_cache_stamps", (string)null);
                 });
 
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.FormatAggregate.FormatPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<string>("Allowed")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("varchar(1400)");
+
+                    b.Property<string>("Consent")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("Exploration")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("site_format_policies", (string)null);
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.PublicationAggregate.PublicationState", b =>
                 {
                     b.Property<int>("Id")

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
@@ -21,6 +22,7 @@ public sealed class FakeSource : ISiteSource
     public Dictionary<(string Path, string? Culture), SiteResolution> Addresses { get; } = [];
     public Dictionary<(string PublicId, string? Culture), SitePost> Posts { get; } = [];
     public Dictionary<(string PublicId, SiteView View), string> Views { get; } = [];
+    public Dictionary<(string PublicId, string Format), string> Formats { get; } = [];
     public List<SiteListItem> Items { get; } = [];
     public List<string> Calls { get; } = [];
     public Exception? ViewFailure { get; set; }
@@ -42,6 +44,12 @@ public sealed class FakeSource : ISiteSource
     {
         Record($"{view} {publicId} {culture}");
         return ViewFailure is null ? Task.FromResult(Views.GetValueOrDefault((publicId, view))) : throw ViewFailure;
+    }
+
+    public Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct)
+    {
+        Record($"format {publicId} {culture} {format}");
+        return Task.FromResult(Formats.GetValueOrDefault((publicId, format)));
     }
 
     public Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct)
@@ -93,6 +101,28 @@ public sealed class FakeState : ISiteState
 
     public Task<bool> IsGoneAsync(string publicId, CancellationToken ct) =>
         Failure is null ? Task.FromResult(Gone.Contains(publicId)) : throw Failure;
+
+    public SiteFormats? Formats { get; set; }
+    public DateTimeOffset FormatsAt { get; private set; }
+
+    public Task<SiteFormats?> FormatsAsync(CancellationToken ct) => Failure is null ? Task.FromResult(Formats) : throw Failure;
+
+    public Task<bool> SetFormatsAsync(SiteFormats formats, DateTimeOffset at, CancellationToken ct)
+    {
+        if (Formats is not null && at <= FormatsAt) return Task.FromResult(false);
+        (Formats, FormatsAt) = (formats, at);
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary>Format settings a test sets.</summary>
+public sealed class FixedFormats(SiteFormats formats) : ISiteFormats
+{
+    public SiteFormats Value { get; set; } = formats;
+
+    public Task<SiteFormats> GetAsync(CancellationToken ct) => Task.FromResult(Value);
+
+    public static FixedFormats Off => new(SiteFormats.Of(SiteFormats.Off, 0, []));
 }
 
 public static class Samples
@@ -105,7 +135,8 @@ public static class Samples
             Json(document ?? new { schemaId = "post.news", content = new { headline = title, description = "In short." }, children = Array.Empty<object>() }),
             language, path is null ? null : path[1..path.LastIndexOf('/')], path, [], body);
 
-    public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null) =>
+    /// <summary>The pages; reader formats are off unless a test gives its settings.</summary>
+    public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null) =>
         new(source, state ?? new FakeState(), new DefaultTemplate(new RichTextSanitizer()),
-            new Monitor<SiteOptions>(options ?? new SiteOptions()), NullLogger<SitePages>.Instance);
+            new Monitor<SiteOptions>(options ?? new SiteOptions()), NullLogger<SitePages>.Instance, formats ?? FixedFormats.Off);
 }

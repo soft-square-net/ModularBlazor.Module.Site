@@ -113,6 +113,43 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Data.Migrations.Ora
                     b.ToTable("site_cache_stamps", (string)null);
                 });
 
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.FormatAggregate.FormatPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Allowed")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("NVARCHAR2(1400)");
+
+                    b.Property<string>("Consent")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("NVARCHAR2(20)");
+
+                    b.Property<int>("Exploration")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("site_format_policies", (string)null);
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.PublicationAggregate.PublicationState", b =>
                 {
                     b.Property<int>("Id")

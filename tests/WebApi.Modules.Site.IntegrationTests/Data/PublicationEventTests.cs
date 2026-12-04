@@ -3,6 +3,7 @@ using soft.square.net.Content.Contracts;
 using soft.square.net.WebApi.Contracts.Messaging;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.Web;
 
 namespace soft.square.net.WebApi.Modules.Site.IntegrationTests.Data;
@@ -113,5 +114,47 @@ public sealed class PublicationEventTests : IDisposable
         var settings = new SiteModule().Manifest.DefaultSettings;
         settings["Site:ApiBaseUrl"].ShouldBe("");
         settings.Values.ShouldNotContain(v => v != null && v.Contains("localhost"));
+    }
+
+    // ---- reader formats (Module.Readers' site settings) ----
+
+    private async Task DeliverSettings(object data, DateTimeOffset at, string tenant = "acme")
+    {
+        await using var db = _database.For(tenant);
+        var envelope = new IntegrationEnvelope(Guid.NewGuid(), FormatSettingsHandler.EventType, tenant, "site", at, "c", "readers",
+            JsonSerializer.SerializeToElement(data, data.GetType(), IntegrationEnvelope.JsonOptions));
+        await new FormatSettingsHandler(new SiteState(db, TimeProvider.System)).HandleAsync(envelope, Ct);
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private async Task<SiteFormats?> Formats(string tenant = "acme")
+    {
+        await using var db = _database.For(tenant);
+        return await new SiteState(db, TimeProvider.System).FormatsAsync(Ct);
+    }
+
+    [Fact]
+    public async Task The_newest_reader_formats_of_Module_Readers_are_kept_per_tenant()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await DeliverSettings(new { hosts = new[] { "a.example" } }, now); // an older Module.Readers: no formats
+        (await Formats()).ShouldBeNull();
+        (await Read("p1")).Stamp.ShouldBe(Guid.Empty);
+
+        await DeliverSettings(new { formats = new { consent = "Measure", exploration = 80, allowed = new[] { "full", "full-skim", "card" } } }, now);
+        var kept = (await Formats())!;
+        (kept.Consent, kept.Exploration).ShouldBe(("measure", 50));
+        kept.Allowed.ShouldBe(["full", "full-skim"]);
+        var stamp = (await Read("p1")).Stamp;
+        stamp.ShouldNotBe(Guid.Empty);
+
+        // An older event changes nothing, not even the stamp; a newer one wins.
+        await DeliverSettings(new { formats = new { consent = "off", exploration = 0, allowed = new[] { "full" } } }, now.AddMinutes(-1));
+        (await Formats())!.Consent.ShouldBe("measure");
+        (await Read("p1")).Stamp.ShouldBe(stamp);
+        await DeliverSettings(new { formats = new { consent = "off", exploration = 0, allowed = new[] { "full" } } }, now.AddMinutes(1));
+        (await Formats())!.Consent.ShouldBe("off");
+
+        (await Formats("globex")).ShouldBeNull();
     }
 }

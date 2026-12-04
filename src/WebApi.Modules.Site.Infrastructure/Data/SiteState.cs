@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Modules.Site.Core.CacheAggregate;
+using soft.square.net.WebApi.Modules.Site.Core.FormatAggregate;
 using soft.square.net.WebApi.Modules.Site.Core.PublicationAggregate;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 
 namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 
@@ -35,5 +37,18 @@ public sealed class SiteState(SiteDbContext db, TimeProvider clock) : ISiteState
         var rows = await db.PublicationStates.AsNoTracking().Where(s => s.PublicId == publicId)
             .Select(s => new { s.PublicId, s.Gone }).ToListAsync(ct);
         return rows.Any(r => r.PublicId == publicId && r.Gone);
+    }
+
+    public async Task<SiteFormats?> FormatsAsync(CancellationToken ct) =>
+        await db.FormatPolicies.AsNoTracking().FirstOrDefaultAsync(ct) is { } policy
+            ? SiteFormats.Of(policy.Consent, policy.Exploration, policy.Allowed.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            : null;
+
+    public async Task<bool> SetFormatsAsync(SiteFormats formats, DateTimeOffset at, CancellationToken ct)
+    {
+        var policy = db.FormatPolicies.Local.FirstOrDefault() ?? await db.FormatPolicies.FirstOrDefaultAsync(ct);
+        if (policy is not null) return policy.Apply(formats.Consent, formats.Exploration, formats.Allowed, at);
+        db.FormatPolicies.Add(FormatPolicy.Create(formats.Consent, formats.Exploration, formats.Allowed, at));
+        return true;
     }
 }

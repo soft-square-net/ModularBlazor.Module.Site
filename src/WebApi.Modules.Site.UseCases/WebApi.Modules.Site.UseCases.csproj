@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The reader-side format chooser (Formats/FormatScript.cs serves it). -->
+    <EmbeddedResource Include="Formats\site-formats.js" LogicalName="site-formats.js" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\WebApi.Modules.Site.Core\WebApi.Modules.Site.Core.csproj" />
   </ItemGroup>
 

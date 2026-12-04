@@ -15,6 +15,8 @@ Paths as a reader sees them on the site's host name:
 | `/amp/{publicId}/{slug}` | The post's AMP page. `slug` is the last segment of that language's address. The slug decides the language. An earlier or wrong slug gets a 301 to the right one |
 | `/sitemap.xml` | Every published address, with `hreflang` alternates. Above 500 posts it is an index of `/sitemap-1.xml`, `/sitemap-2.xml`, ... |
 | `/robots.txt` | Allows everything and names the sitemap |
+| `/{prefix}/{slug}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
+| `/site-formats.js` | The reader-side format chooser |
 
 `?lang=` asks for a language. It is kept on redirects. An address needs a prefix and a slug, so `/` is a 404: the
 module has no home or section pages. A post prefix of `amp` clashes with the AMP route for addresses of exactly three
@@ -46,6 +48,36 @@ The site does not learn a post's own language from Content. It uses the translat
 picks one that fits the script of the text: `Site:DefaultCulture` when that is written in the same direction, else
 Arabic or English. A left-to-right post that is not in the default language is therefore labelled with the default
 one.
+
+## Reader formats
+
+A **format** is another arrangement of the same post: a page display of the post's kind in DynamicFields, `full`
+(Standard, the post's own page) or `full-{name}`: the starters are `full-visual`, `full-skim`, `full-long-read` and
+`full-listen` (Personalized Formatter F3).
+
+**Every page is served as the post's own page.** Search engines, readers without JavaScript and any cache get the
+same canonical HTML: no cookie, no `Vary` on anything new, no user-agent sniffing. A small script on the page
+(`/site-formats.js`, no Blazor, about 2.6 KB gzipped) may then swap in another format, fetched from the post's own
+address with `?format={key}`, after the page loaded. AMP pages are never personalized.
+
+**A variant** (`?format=`) is Content's public render with that display (`/api/content/public/{publicId}/render?display=`),
+answered with `X-Robots-Tag: noindex` and a `noindex` meta; its canonical link stays the post's address. It is cached
+like every other answer (the format is part of the key). `format=full` redirects to the post; a key the site does not
+allow, or one the post's kind has no display for (Content then renders its starter layout), is 404.
+
+**Modes**, per tenant, set in Module.Readers (Site settings, "Reader formats") and sent in
+`readers.site-settings-changed.v1`. The site keeps its own copy per tenant (table `format_policies`) until it reads from
+Readers; without one, `Site:Formats:*` apply.
+
+| Mode | What the page does |
+| --- | --- |
+| `off` | No script. Every reader gets the post's page |
+| `contextual` (default) | Chooses from the device class (viewport width), the language and the post's features baked into the page (kind, words, images, galleries, videos, audio). Nothing is stored in the browser, nothing is sent, nothing is asked |
+| `personalized` | Asks first, in Arabic or English (a bar at the bottom). Until the reader answers, the post's page stays. "No": contextual. "Yes": also a profile in `localStorage` (per format: views and completions; reading depth), and the tenant's exploration share of views shows another allowed format. A "Reading preferences" button at the end of the page opens the choice again, with "Clear my preferences" |
+| `measure` | As personalized; a consented browser also sends one beacon a view to Readers (`Site:Formats:BeaconUrl`): `{ publicId, format, device, depthBucket, completed }`, no id. Without consent nothing is sent |
+
+On the default template the page's Content-Security-Policy then also allows the module's own script, the variants'
+stylesheets, fonts, images and media, and (measure only) the beacon's origin. Designed pages carry no policy of the site.
 
 ## Gateway and tenants
 
@@ -120,13 +152,18 @@ Set them on the Host Modules page.
 | `Site:CacheSizeMegabytes` | `64` | The cache's size limit (read at start) |
 | `Site:BrowserCacheSeconds` | `0` | `0`: browsers and CDNs check every time (ETag, 304). Above it, they may serve a page that long after a takedown |
 | `Site:RequestTimeoutSeconds` | `10` | For Content and ContentDesigner (read at start) |
+| `Site:Formats:Consent` | `contextual` | The reader-formats mode of a tenant Module.Readers sent none for: `off`, `contextual`, `personalized`, `measure` |
+| `Site:Formats:Exploration` | `10` | Percent of consented readers shown another allowed format (0 to 50), for such a tenant |
+| `Site:Formats:Allowed` | the five starters | Format keys, separated by commas, for such a tenant |
+| `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
 
 ## Caching
 
 Answers (addresses, redirects, "not here", rendered views, "no design", sitemap pages) are cached in memory, apart per
 tenant and language. Each tenant has one **stamp** in the module's database, and the stamp is part of every cache key.
 `content.post-published.v1`, `content.post-updated.v1`, `content.post-unpublished.v1` and
-`contentdesigner.design-*.v1` give the tenant a new stamp. That retires everything of the tenant at once, including
+`contentdesigner.design-*.v1` give the tenant a new stamp, and so does `readers.site-settings-changed.v1` when its
+reader formats change. That retires everything of the tenant at once, including
 redirect sources and the sitemap.
 
 - **Several replicas:** only one replica of a pool receives each event. The stamp is in the database, so the others see
