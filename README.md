@@ -11,16 +11,61 @@ Paths as a reader sees them on the site's host name:
 
 | Path | Answer |
 | --- | --- |
-| `/{prefix}/{slug}` | The published post at that address. The prefix may hold slashes. Matching is exact, case included. 301 when the address moved, 410 when the post was taken down, 404 otherwise |
-| `/amp/{publicId}/{slug}` | The post's AMP page. `slug` is the last segment of that language's address. The slug decides the language. An earlier or wrong slug gets a 301 to the right one |
-| `/sitemap.xml` | Every published address, with `hreflang` alternates. Above 500 posts it is an index of `/sitemap-1.xml`, `/sitemap-2.xml`, ... |
-| `/robots.txt` | Allows everything and names the sitemap |
-| `/{prefix}/{slug}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
+| `/` | 301 to the default language's home, `/{language}/`. The default is the first language of Module.Seo's profile, else `Site:DefaultCulture`. On a language's own host, that language. Never by the reader's IP or browser |
+| `/{language}/` | The **home page** of a language: Content's latest posts in the site's template |
+| `/{language}/{term-slug}` | A **section page**: the posts of a term. A term asked by its id gets a 301 to its slug |
+| `/{language}/tags/{slug}` | A **tag page**: the posts about a concept. The prefix is Module.Seo's `tagPrefix` (`/tags` without Seo) |
+| `/{language}/{prefix}/{slug}` | The published post at that address. The prefix may hold slashes. Matching is exact, case included. 301 when the address moved, 410 when the post was taken down, 404 otherwise |
+| `/amp/{language}/{prefix}/{slug}` | The post's AMP page when Seo's `amp` is on; otherwise 301 to the post. The old `/amp/{publicId}/{slug}` gets a 301 to the post (or its AMP page) |
+| `/robots.txt`, `/sitemap*.xml`, `/.well-known/tdmrep.json`, `/llms.txt`, `/{language}/[{section}/ or tags/{slug}/]feed.xml` and `atom.xml` | **Forwarded to Module.Seo**, its body, type and `Cache-Control` kept. Without Seo: the module's own plain sitemap and robots.txt, and 404 for the rest |
+| `/{path}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
 | `/site-formats.js` | The reader-side format chooser |
 
-`?lang=` asks for a language. It is kept on redirects. An address needs a prefix and a slug, so `/` is a 404: the
-module has no home or section pages. A post prefix of `amp` clashes with the AMP route for addresses of exactly three
-segments.
+The folder is written one way: the language in lower case, the home page with its slash and every other page without
+one; other spellings get a 301. A language the site does not have is not a folder (404). `?lang=` on a page asks for
+that language: 301 to its address, or to the home page in that language. List pages take `?page=2` (`?page=1` gets a
+301 to the page without it; a page past the last is a 404).
+
+### Site pages
+
+The home, section and tag pages are drawn by the site's template with each item's HTML from Content's lists
+(`/api/content/public/lists/{language}[/terms/{id} | /concepts/{slug}]`, display `Site:ListDisplay`, `Site:ListPageSize`
+per page).
+
+- **Head values** (title, description, `noindex` of a thin tag) come from Module.Seo's `head.json`. Without Seo, or
+  when it fails, the site writes `{name} – Page N – {site name}`.
+- **Every page of a list is its own canonical**, with the page number in its title and `rel="prev"`/`rel="next"` links.
+- **Breadcrumbs** on list pages and on every post page, designed or default: shown (a `nav` after `<body>`) and as
+  `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post.
+- **JSON-LD**: `WebSite` and the publisher (`NewsMediaOrganization`) and an `ItemList` on the home page;
+  `CollectionPage` with its `ItemList` on section and tag pages, `about` the concept on a tag page (with its type and
+  `sameAs`).
+- `<link rel="alternate">` to the page's RSS and Atom feeds, when Module.Seo is active.
+- The home page links its other languages (`hreflang`, `x-default` to `/`).
+
+Limits: the publisher has a name and address only (Module.Seo's publication profile, with logo and `sameAs`, is not
+public yet); section and tag pages have no `hreflang`, since a term's slug may differ per language; the JSON-LD
+shapes mirror DynamicFields.Rendering's `SiteJsonLd` until a release of that package carries them.
+
+### Module.Seo
+
+The module reads Module.Seo's anonymous site API (`/api/seo/site/settings.json`, `redirects.json`, `head.json` and
+the crawl files) with `X-Tenant`, like Content. A plain 404 there means Seo is not active for the tenant, and the site
+works on its own settings.
+
+- **Manual redirects** from `redirects.json` (301, 302, 308 or 410), matched by path, or by path and query when the
+  rule has one, before anything else. A target that is neither a site path nor an `http(s)` address is ignored.
+- **Hosts**: a page of a language on another host than that language's host goes there (301, path and query kept); any
+  other host goes to the primary host. Crawl files are served on each of the site's hosts. Nothing moves while Seo
+  names no primary host.
+- **AMP off** (Seo's `amp`, and always without Seo): `/amp/…` gets a 301 to the page, and pages have no `amphtml`
+  link, designed pages included.
+- **Indexable off** (the environment's `IEnvironmentIndexing`, or Seo's `indexable`): every answer has
+  `X-Robots-Tag: noindex`, pages a robots `noindex` meta and a "staging" ribbon (not AMP pages), and robots.txt is
+  `Disallow: /`.
+- Settings are cached for `CacheSeconds`; redirects, head values and crawl files under the settings' `version`, so a
+  new version drops them. When Seo fails, its last known settings are used and it is asked again after 10 seconds;
+  with none known, crawl files answer 503 and pages use the site's own settings.
 
 **Only published data.** The module reads the anonymous APIs of Content (`/api/content/public`) and ContentDesigner
 (`/api/contentdesigner/render`). It sends the tenant in `X-Tenant`: no token, no cookie, nothing else from the
@@ -44,10 +89,8 @@ holds markup, and the text of blocks (heading, text, quote, paragraph). **It doe
 plain values** (names, choices, ids). Publish a design for those. The AMP form of the default template has not been
 checked with the AMP validator.
 
-The site does not learn a post's own language from Content. It uses the translation that was served. Otherwise it
-picks one that fits the script of the text: `Site:DefaultCulture` when that is written in the same direction, else
-Arabic or English. A left-to-right post that is not in the default language is therefore labelled with the default
-one.
+The post's language is the one Content resolved its address in. Its other translations' addresses are its
+`hreflang` alternates, and the default template links them in a language switcher.
 
 ## Reader formats
 
@@ -146,7 +189,10 @@ Set them on the Host Modules page.
 | --- | --- | --- |
 | `Site:ApiBaseUrl` | empty | The gateway's address, for Content and ContentDesigner. **Required**: pages answer 503 until it is set. It must not be a site host name |
 | `Site:PublicBaseUrl` | empty | The site's absolute address for the sitemap and robots.txt; `{tenant}` is replaced. Empty: the request's host when it is one of the tenant's hosts, else the tenant's first host |
-| `Site:DefaultCulture` | `en` | See above; also the language of error pages when the browser names none |
+| `Site:DefaultCulture` | `en` | The default language without Module.Seo; also the language of error pages when the browser names none |
+| `Site:Languages` | `en,ar` | The site's languages (folders) without Module.Seo |
+| `Site:ListDisplay` | `card` | The display Content renders list items in |
+| `Site:ListPageSize` | `20` | Posts per list page |
 | `Site:CacheSeconds` | `60` | How long an answer is kept at most. `0` turns the cache off |
 | `Site:StampCheckSeconds` | `2` | How often each replica looks for a publication change |
 | `Site:CacheSizeMegabytes` | `64` | The cache's size limit (read at start) |
@@ -182,8 +228,8 @@ the module was installed answers 404 there. Its page address still answers 410, 
 
 ## Canonical links
 
-The default template's canonical link is the post's address on the site, and its AMP link is
-`/amp/{publicId}/{slug}`. A designed page carries ContentDesigner's own links. With ContentDesigner pull request 17,
+The default template's canonical link is the post's address on the site, and its AMP link (only when AMP is on) is
+`/amp` followed by that address. A designed page carries ContentDesigner's own links. With ContentDesigner pull request 17,
 set `ContentDesigner:SiteBaseUrl` to the site's address and both point here. Earlier versions link to the APIs.
 
 ## Layout and building
@@ -198,7 +244,7 @@ tests/                                    unit tests (UseCases) and integration 
 
 The platform packages come from the soft-square-net GitHub Packages feed. Restoring them needs a personal access token
 (classic) with `read:packages` in the environment variable `GITHUB_PACKAGES_TOKEN`. The platform version is pinned in
-`global.json`.
+`global.json`: 1.0.0-preview.20 or later, for `IEnvironmentIndexing`.
 
 ```bash
 dotnet build ModularBlazor.Module.Site.slnx

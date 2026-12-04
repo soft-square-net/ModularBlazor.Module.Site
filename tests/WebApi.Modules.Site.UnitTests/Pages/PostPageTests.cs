@@ -7,9 +7,10 @@ public sealed class PostPageTests
 {
     private readonly FakeSource _source = new();
     private readonly FakeState _state = new();
+    private readonly FakeSeo _seo = new();
 
     private Task<SiteResponse> Get(string path, string? lang = null, string? accept = null) =>
-        Samples.Pages(_source, _state).GetAsync(new SiteRequest(path, lang, accept, "https://news.example"), TestContext.Current.CancellationToken);
+        Samples.Pages(_source, _state, seo: _seo).GetAsync(new SiteRequest(path, lang, accept, "https://news.example"), TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task APostWithoutADesignGetsTheDefaultTemplateWithItsLinks()
@@ -20,8 +21,9 @@ public sealed class PostPageTests
 
         page.Status.ShouldBe(200);
         page.Body.ShouldContain("<html lang=\"en\" dir=\"ltr\">");
-        page.Body.ShouldContain("<link rel=\"canonical\" href=\"/news/a-headline\">");
-        page.Body.ShouldContain("<link rel=\"amphtml\" href=\"/amp/p1/a-headline\">");
+        page.Body.ShouldContain("<link rel=\"canonical\" href=\"https://news.example/news/a-headline\">");
+        // The tenant's AMP is off (Module.Seo's starter).
+        page.Body.ShouldNotContain("amphtml");
         page.Body.ShouldContain("<h1>A headline</h1>");
         page.Body.ShouldContain("In short.");
         page.Body.ShouldContain("Published: <time datetime=\"2026-11-28T10:30:00+00:00\"");
@@ -37,8 +39,7 @@ public sealed class PostPageTests
 
         page.Body.ShouldContain("<html lang=\"ar\" dir=\"rtl\">");
         page.Body.ShouldContain("تاريخ النشر");
-        page.Body.ShouldContain($"<link rel=\"canonical\" href=\"{SiteAddress.Encode("/أخبار/محلية/عنوان-الخبر")}\">");
-        page.Body.ShouldContain($"href=\"/amp/p1/{Uri.EscapeDataString("عنوان-الخبر")}\"");
+        page.Body.ShouldContain($"<link rel=\"canonical\" href=\"https://news.example{SiteAddress.Encode("/أخبار/محلية/عنوان-الخبر")}\">");
         _source.Calls.ShouldContain("resolve /أخبار/محلية/عنوان-الخبر");
         _source.Calls.ShouldContain("Page p1 ar");
     }
@@ -51,7 +52,9 @@ public sealed class PostPageTests
 
         var page = await Get("news/a-headline");
 
-        page.Body.ShouldBe("<!doctype html><html><body>designed</body></html>");
+        // As the renderer wrote it, with the breadcrumbs after <body>.
+        page.Body.ShouldStartWith("<!doctype html><html><body><nav class=\"site-crumbs\" aria-label=\"مسار التنقل\"");
+        page.Body.ShouldEndWith("</nav>designed</body></html>");
         page.ContentSecurityPolicy.ShouldBeNull();
         _source.Calls.ShouldContain("Page p1 ar");
     }
@@ -84,25 +87,40 @@ public sealed class PostPageTests
     }
 
     [Fact]
-    public async Task TheAskedLanguageStaysInTheLinksOfItsTranslation()
+    public async Task WithAmpOnTheDefaultTemplateLinksTheAmpPageInTheLanguageFolder()
     {
-        _source.Publish(Samples.Post(language: "ar"), "ar");
+        _seo.Settings = Samples.SeoSettings(amp: true);
+        _source.Publish(Samples.Post(path: "/en/news/a-headline", language: "en"));
 
-        var page = await Get("news/a-headline", lang: "ar");
+        var page = await Get("en/news/a-headline");
 
-        page.Body.ShouldContain("<link rel=\"canonical\" href=\"/news/a-headline?lang=ar\">");
-        page.Body.ShouldContain("<link rel=\"amphtml\" href=\"/amp/p1/a-headline?lang=ar\">");
+        page.Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/en/news/a-headline\">");
     }
 
     [Fact]
-    public async Task AMovedAddressRedirectsForGoodEncodedWithTheLanguage()
+    public async Task ATranslatedPostLinksItsLanguagesWithHreflangAndASwitcher()
     {
-        _source.Addresses[("/news/old", "ar")] = new SiteResolution(SiteAddressStatus.Moved, "p1", "/news/جديد");
+        _source.Publish(Samples.Post(path: "/ar/news/مرحبا", language: "ar").WithAddresses(("ar", "/ar/news/مرحبا"), ("en", "/en/news/hello")));
+
+        var page = await Get("ar/news/مرحبا");
+
+        var arabic = "https://news.example" + SiteAddress.Encode("/ar/news/مرحبا");
+        page.Body.ShouldContain($"<link rel=\"alternate\" hreflang=\"ar\" href=\"{arabic}\">");
+        page.Body.ShouldContain("<link rel=\"alternate\" hreflang=\"en\" href=\"https://news.example/en/news/hello\">");
+        page.Body.ShouldContain($"<link rel=\"alternate\" hreflang=\"x-default\" href=\"{arabic}\">");
+        page.Body.ShouldContain("<a href=\"https://news.example/en/news/hello\" hreflang=\"en\" lang=\"en\">English</a>");
+    }
+
+    [Fact]
+    public async Task AMovedAddressRedirectsForGoodToContentsLocation()
+    {
+        // Content answers ?lang= with the address in that language's folder: the location says it all.
+        _source.Addresses[("/news/old", "ar")] = new SiteResolution(SiteAddressStatus.Moved, "p1", "/ar/news/جديد");
 
         var page = await Get("news/old", lang: "ar");
 
         page.Status.ShouldBe(301);
-        page.Location.ShouldBe($"/news/{Uri.EscapeDataString("جديد")}?lang=ar");
+        page.Location.ShouldBe($"/ar/news/{Uri.EscapeDataString("جديد")}");
         page.Caching.ShouldBe(SiteCaching.Revalidate);
     }
 
@@ -144,9 +162,7 @@ public sealed class PostPageTests
     }
 
     [Theory]
-    [InlineData("")]
     [InlineData("news")]
-    [InlineData("news/")]
     [InlineData("news//a")]
     [InlineData("news/../a")]
     [InlineData("news/a\nb")]

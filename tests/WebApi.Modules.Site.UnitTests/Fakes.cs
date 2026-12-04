@@ -1,5 +1,10 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using soft.square.net.WebApi.Contracts.Indexing;
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
@@ -24,6 +29,8 @@ public sealed class FakeSource : ISiteSource
     public Dictionary<(string PublicId, SiteView View), string> Views { get; } = [];
     public Dictionary<(string PublicId, string Format), string> Formats { get; } = [];
     public List<SiteListItem> Items { get; } = [];
+    /// <summary>The lists by (language, kind, subject as asked); a missing one is "no such term or concept".</summary>
+    public Dictionary<(string Language, SiteListKind Kind, string? Subject), SiteList> Lists { get; } = [];
     public List<string> Calls { get; } = [];
     public Exception? ViewFailure { get; set; }
     public Exception? Failure { get; set; }
@@ -58,6 +65,14 @@ public sealed class FakeSource : ISiteSource
         return Task.FromResult(new SiteListPage(Items.Count, [.. Items.Skip((page - 1) * pageSize).Take(pageSize)]));
     }
 
+    public Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct)
+    {
+        Record($"lists {query.Language} {query.Kind} {query.Subject} {query.Page} {query.PageSize} {query.Display}");
+        if (!Lists.TryGetValue((query.Language, query.Kind, query.Subject), out var list)) return Task.FromResult<SiteList?>(null);
+        var items = list.Items.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToList();
+        return Task.FromResult<SiteList?>(list with { Page = query.Page, PageSize = query.PageSize, Total = list.Items.Count, Items = items });
+    }
+
     /// <summary>A post found at its address (in its language), as Content answers.</summary>
     public SitePost Publish(SitePost post, string? culture = null)
     {
@@ -71,6 +86,45 @@ public sealed class FakeSource : ISiteSource
         Calls.Add(call.TrimEnd());
         if (Failure is not null) throw Failure;
     }
+}
+
+/// <summary>Module.Seo as a test sets it: null settings is "not active for the tenant". It records what it was asked.</summary>
+public sealed class FakeSeo : ISiteSeo
+{
+    public SeoSettings? Settings { get; set; } = Samples.SeoSettings();
+    public List<SeoRedirect> Redirects { get; } = [];
+    public Dictionary<string, SeoFile> Files { get; } = [];
+    public Func<SeoHeadQuery, SeoHead?> Head { get; set; } = Samples.Head;
+    public Exception? Failure { get; set; }
+    public List<string> Calls { get; } = [];
+
+    public Task<SeoSettings?> GetSettingsAsync(CancellationToken ct) => Answer("settings", () => Settings);
+
+    public Task<IReadOnlyList<SeoRedirect>> GetRedirectsAsync(CancellationToken ct) =>
+        Answer<IReadOnlyList<SeoRedirect>>("redirects", () => Settings is null ? [] : [.. Redirects]);
+
+    public Task<SeoHead?> GetHeadAsync(SeoHeadQuery query, CancellationToken ct) =>
+        Answer($"head {query.Page} {query.Language} {query.PageNumber} {query.Name} {query.Concept}", () => Settings is null ? null : Head(query));
+
+    public Task<SeoFile?> GetFileAsync(string path, CancellationToken ct) =>
+        Answer($"file {path}", () => Settings is null ? null : Files.GetValueOrDefault(path) ?? new SeoFile(404, null, "", null));
+
+    private Task<T> Answer<T>(string call, Func<T> value)
+    {
+        Calls.Add(call.TrimEnd());
+        return Failure is null ? Task.FromResult(value()) : throw Failure;
+    }
+}
+
+public sealed class TestTenant(string id = "acme") : ITenantContext
+{
+    public TenantInfo? Tenant { get; } = new(id, "Acme News", TenantStatus.Active, ["news.example"], "", "");
+    public string? ResolvedBy => "host";
+}
+
+public sealed class Indexing(bool indexable) : IEnvironmentIndexing
+{
+    public bool Indexable { get; } = indexable;
 }
 
 public sealed class FakeState : ISiteState
@@ -127,6 +181,10 @@ public sealed class FixedFormats(SiteFormats formats) : ISiteFormats
 
 public static class Samples
 {
+    /// <summary>The post with its address in each language, its own first.</summary>
+    public static SitePost WithAddresses(this SitePost post, params (string Culture, string Path)[] addresses) =>
+        post with { Addresses = [.. addresses.Select(a => new SiteLink(a.Culture, a.Path))] };
+
     public static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
 
     public static SitePost Post(string publicId = "p1", string title = "A headline", string? path = "/news/a-headline",
@@ -135,8 +193,49 @@ public static class Samples
             Json(document ?? new { schemaId = "post.news", content = new { headline = title, description = "In short." }, children = Array.Empty<object>() }),
             language, path is null ? null : path[1..path.LastIndexOf('/')], path, [], body);
 
-    /// <summary>The pages; reader formats are off unless a test gives its settings.</summary>
-    public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null) =>
-        new(source, state ?? new FakeState(), new DefaultTemplate(new RichTextSanitizer()),
-            new Monitor<SiteOptions>(options ?? new SiteOptions()), NullLogger<SitePages>.Instance, formats ?? FixedFormats.Off);
+    /// <summary>
+    /// The pages; reader formats are off unless a test gives its settings. Module.Seo is active with
+    /// <see cref="SeoSettings"/> unless a test gives its own (null settings: not active); the environment may be indexed.
+    /// Without options, the cache is off, so every answer is read.
+    /// </summary>
+    public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
+        FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null)
+    {
+        options ??= new SiteOptions { CacheSeconds = 0 };
+        state ??= new FakeState();
+        var monitor = new Monitor<SiteOptions>(options);
+        clock ??= new TestClock();
+        var services = new ServiceCollection().AddSingleton<IEnvironmentIndexing>(new Indexing(indexable)).BuildServiceProvider();
+        var reader = new SiteSeoReader(seo ?? new FakeSeo(), cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance),
+            state, new TestTenant(), monitor, services, new SeoMemory(), clock, NullLogger<SiteSeoReader>.Instance);
+        return new(source, state, new DefaultTemplate(new RichTextSanitizer()), monitor, NullLogger<SitePages>.Instance,
+            formats ?? FixedFormats.Off, reader);
+    }
+
+    /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>
+    public static SeoSettings SeoSettings(bool amp = false, bool indexable = true, string? primaryHost = "news.example",
+        Dictionary<string, string>? hosts = null, int version = 7, bool llmsTxt = false) =>
+        new(version, indexable, amp, primaryHost, hosts ?? (primaryHost is null ? [] : new() { ["ar"] = primaryHost, ["en"] = primaryHost }),
+            ["ar", "en"], "/tags", 3, llmsTxt);
+
+    /// <summary>head.json as Module.Seo answers it for a publication named "Daily" ("اليومية" in Arabic).</summary>
+    public static SeoHead? Head(SeoHeadQuery query)
+    {
+        var arabic = query.Language == "ar";
+        var site = arabic ? "اليومية" : "Daily";
+        var page = query.PageNumber > 1 ? (arabic ? $" – صفحة {query.PageNumber}" : $" – page {query.PageNumber}") : "";
+        return query.Page == SeoHeadQuery.Home
+            ? new SeoHead(site + page, arabic ? "أخبار اليوم" : "Today's news", false)
+            : new SeoHead($"{query.Name}{page} – {site}", query.Description, query.Concept == "thin", query.Concept == "thin" ? "thin" : null);
+    }
+
+    /// <summary>A list as Content answers it, with each item's HTML in the card display.</summary>
+    public static SiteList List(string language, int posts, SiteSubject? subject = null)
+    {
+        var items = Enumerable.Range(1, posts).Select(n => new SiteListEntry($"p{n}", language == "ar" ? $"خبر {n}" : $"Story {n}",
+            language == "ar" ? $"ملخص {n}" : $"Summary {n}", $"/{language}/news/story-{n}",
+            new DateTimeOffset(2026, 12, 4, 8, 0, 0, TimeSpan.Zero).AddHours(-n),
+            $"<article class=\"df-card\" data-df-display=\"card\"><h2><a href=\"https://news.example/{language}/news/story-{n}\">{(language == "ar" ? "خبر" : "Story")} {n}</a></h2></article>")).ToList();
+        return new SiteList(language, 1, 20, items.Count, subject, items);
+    }
 }

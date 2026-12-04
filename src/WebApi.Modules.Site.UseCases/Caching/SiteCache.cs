@@ -65,16 +65,17 @@ public sealed class SiteCache : IDisposable
     /// <param name="key">The whole key: tenant, stamp, what is read, language and address.</param>
     /// <param name="size">The weight of a value, in characters.</param>
     /// <param name="read">Reads from the source. The call is shared, so it must not depend on one request's cancellation.</param>
-    public async Task<T> GetAsync<T>(string key, Func<T, int> size, Func<Task<T>> read, CancellationToken ct)
+    /// <param name="keep">Whether an answer may be kept (all of them when null): a passing failure is shared, not kept.</param>
+    public async Task<T> GetAsync<T>(string key, Func<T, int> size, Func<Task<T>> read, CancellationToken ct, Func<T, bool>? keep = null)
     {
         if (_entries.TryGetValue(key, out Entry? hit) && hit is not null && hit.ExpiresAt > _clock.GetUtcNow())
             return (T)hit.Value!;
 
-        var call = _pending.GetOrAdd(key, k => new Lazy<Task<object?>>(() => ReadAndKeepAsync(k, size, read)));
+        var call = _pending.GetOrAdd(key, k => new Lazy<Task<object?>>(() => ReadAndKeepAsync(k, size, read, keep)));
         return (T)(await call.Value.WaitAsync(ct))!;
     }
 
-    private async Task<object?> ReadAndKeepAsync<T>(string key, Func<T, int> size, Func<Task<T>> read)
+    private async Task<object?> ReadAndKeepAsync<T>(string key, Func<T, int> size, Func<Task<T>> read, Func<T, bool>? keep)
     {
         await Task.Yield(); // never finish (and remove the pending call) before it is registered
         try
@@ -83,7 +84,7 @@ public sealed class SiteCache : IDisposable
             var lifetime = TimeSpan.FromSeconds(_options.CurrentValue.CacheSeconds);
             var expires = _clock.GetUtcNow() + lifetime;
             var value = await read();
-            if (lifetime > TimeSpan.Zero)
+            if (lifetime > TimeSpan.Zero && (keep is null || keep(value)))
                 _entries.Set(key, new Entry(value, expires), new MemoryCacheEntryOptions
                 {
                     AbsoluteExpirationRelativeToNow = lifetime,

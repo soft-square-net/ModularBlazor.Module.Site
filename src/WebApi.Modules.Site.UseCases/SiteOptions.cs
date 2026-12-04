@@ -27,8 +27,23 @@ public sealed class SiteOptions
     /// </summary>
     public int BrowserCacheSeconds { get; set; }
 
-    /// <summary>The language of a post's own text when its script does not tell, and of error pages.</summary>
+    /// <summary>
+    /// The language of a post's own text when its script does not tell, and of error pages; and, for a tenant without
+    /// Module.Seo's publication profile, the default language <c>/</c> goes to (when it is one of <see cref="Languages"/>).
+    /// </summary>
     public string DefaultCulture { get; set; } = "en";
+
+    /// <summary>
+    /// The site's languages (subfolders) of a tenant whose Module.Seo publication profile names none, or that has no
+    /// Module.Seo, separated by commas.
+    /// </summary>
+    public string Languages { get; set; } = "en,ar";
+
+    /// <summary>The list display of the posts on the home, section and tag pages (<c>card</c>, <c>teaser</c>, <c>list-item</c>).</summary>
+    public string ListDisplay { get; set; } = "card";
+
+    /// <summary>Posts on one page of the home, section and tag pages (1 to 100).</summary>
+    public int ListPageSize { get; set; } = 20;
 
     /// <summary>
     /// The site's address in <c>sitemap.xml</c> and <c>robots.txt</c>, e.g. <c>https://{tenant}.news.example</c>

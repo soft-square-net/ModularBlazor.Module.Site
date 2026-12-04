@@ -4,15 +4,61 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 public sealed record SiteText(string Culture, string Published, string NotFoundTitle, string NotFoundText,
     string GoneTitle, string GoneText, string UnavailableTitle, string UnavailableText)
 {
+    /// <summary>The home page's step of the breadcrumbs.</summary>
+    public string Home { get; init; } = "";
+
+    /// <summary>The label of the breadcrumbs' navigation.</summary>
+    public string Breadcrumbs { get; init; } = "";
+
+    public string Previous { get; init; } = "";
+    public string Next { get; init; } = "";
+
+    /// <summary>"Page {0}", in the pager and in titles without Module.Seo.</summary>
+    public string PageNumber { get; init; } = "";
+
+    /// <summary>The label of the pager's navigation.</summary>
+    public string Pages { get; init; } = "";
+
+    /// <summary>The label of the language switcher.</summary>
+    public string Languages { get; init; } = "";
+
+    /// <summary>The ribbon of a site that may not be indexed.</summary>
+    public string Staging { get; init; } = "";
+
+    public string PageOf(int number) => string.Format(System.Globalization.CultureInfo.InvariantCulture, PageNumber, number);
+
     private static SiteText English { get; } = new("en", "Published",
         "Page not found", "There is no page at this address.",
         "No longer available", "This page has been removed.",
-        "Temporarily unavailable", "Please try again in a moment.");
+        "Temporarily unavailable", "Please try again in a moment.")
+    {
+        Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
+        Pages = "Pages", Languages = "Languages", Staging = "Staging: not indexed by search engines"
+    };
 
     private static SiteText Arabic { get; } = new("ar", "تاريخ النشر",
         "الصفحة غير موجودة", "لا توجد صفحة في هذا العنوان.",
         "لم تعد متاحة", "تمت إزالة هذه الصفحة.",
-        "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.");
+        "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.")
+    {
+        Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
+        Pages = "الصفحات", Languages = "اللغات", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث"
+    };
+
+    /// <summary>A language's own name, for the language switcher; the tag when the site does not know it.</summary>
+    public static string NameOf(string language) => LanguageOf(language) switch
+    {
+        "ar" => "العربية",
+        "en" => "English",
+        "fr" => "Français",
+        "es" => "Español",
+        "de" => "Deutsch",
+        "tr" => "Türkçe",
+        "ur" => "اردو",
+        "fa" => "فارسی",
+        "he" => "עברית",
+        _ => language
+    };
 
     /// <summary>Arabic for an Arabic language, English for every other.</summary>
     public static SiteText For(string culture) => LanguageOf(culture) == "ar" ? Arabic : English;

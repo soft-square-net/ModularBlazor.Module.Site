@@ -178,6 +178,53 @@ public sealed class ContentSiteSourceTests
     }
 
     [Fact]
+    public async Task AFoundPostCarriesItsLanguagesAddressesAndCategory()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """
+            {"status":"found","publicId":"p1","language":"ar","post":{"publicId":"p1","title":"مرحبا","publishedAt":"2026-11-28T10:00:00+00:00",
+             "categoryId":"press-12","document":{"schemaId":"post.news","content":{},"children":[]},"languages":["en"],"servedLanguages":["ar"],
+             "urlPrefix":"news","canonicalPath":"/ar/news/مرحبا","language":"ar","originalLanguage":"en",
+             "addresses":[{"culture":"en","path":"/en/news/hello"},{"culture":"ar","path":"/ar/news/مرحبا"}]}}
+            """);
+
+        var answer = await Source().ResolveAsync("/ar/news/مرحبا", null, Ct);
+
+        _gateway.Requests[0].RequestUri!.Query.ShouldBe($"?prefix=ar%2Fnews&slug={Uri.EscapeDataString("مرحبا")}");
+        answer.Culture.ShouldBe("ar");
+        answer.Post!.Language.ShouldBe("ar");
+        answer.Post.OriginalLanguage.ShouldBe("en");
+        answer.Post.CategoryId.ShouldBe("press-12");
+        answer.Post.Addresses.ShouldBe([new SiteLink("en", "/en/news/hello"), new SiteLink("ar", "/ar/news/مرحبا")]);
+    }
+
+    [Fact]
+    public async Task AListIsReadWithItsDisplayAndSubject()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """
+            {"language":"en","page":2,"pageSize":20,"total":41,"display":"card",
+             "concept":{"id":"kw-9","name":"Cairo Metro","slug":"cairo-metro","description":"d","nameLanguage":"en","type":"Place","sameAs":["https://www.wikidata.org/wiki/Q1"]},
+             "items":[{"publicId":"p1","postKind":"post.news","title":"Line 4","summary":"s","firstPublishedAt":"2026-12-01T08:00:00Z",
+                       "publishedAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z","path":"/en/news/line-4","addresses":[],
+                       "noIndex":false,"canonicalElsewhere":false,"html":"<article>x</article>"},
+                      {"publicId":"p2","title":"bad","path":"//evil.example"}]}
+            """);
+
+        var list = await Source().ListAsync(new SiteListQuery("en", SiteListKind.Concept, "cairo-metro", 2, 20, "card", 2), Ct);
+
+        _gateway.Requests[0].RequestUri!.PathAndQuery.ShouldBe("/api/content/public/lists/en/concepts/cairo-metro?page=2&pageSize=20&display=card&heading=2");
+        list!.Pages.ShouldBe(3);
+        list.Subject.ShouldBe(new SiteSubject("kw-9", "Cairo Metro", "cairo-metro", "d", "Place", list.Subject!.SameAs));
+        list.Subject.SameAs.ShouldBe(["https://www.wikidata.org/wiki/Q1"]);
+        var item = list.Items.ShouldHaveSingleItem(); // the one whose address is not the site's is left out
+        item.Html.ShouldBe("<article>x</article>");
+        item.Path.ShouldBe("/en/news/line-4");
+
+        _gateway.Answer(HttpStatusCode.NotFound, """{"status":404}""", "application/problem+json");
+        (await Source().ListAsync(new SiteListQuery("en", SiteListKind.Term, "nothing"), Ct)).ShouldBeNull();
+        _gateway.Requests[^1].RequestUri!.PathAndQuery.ShouldBe("/api/content/public/lists/en/terms/nothing?page=1&pageSize=20");
+    }
+
+    [Fact]
     public async Task AnUnreachableOrSlowGatewayIsAFailure()
     {
         _gateway.Failure = new HttpRequestException("refused");
@@ -187,15 +234,15 @@ public sealed class ContentSiteSourceTests
         await Should.ThrowAsync<SiteSourceException>(() => Source().GetViewAsync("p1", "en", SiteView.Page, Ct));
     }
 
-    private sealed class FakeGateway : HttpMessageHandler
+    internal sealed class FakeGateway : HttpMessageHandler
     {
-        private (HttpStatusCode Status, string Body, string? ContentType) _answer = (HttpStatusCode.OK, "{}", "application/json");
+        private (HttpStatusCode Status, string Body, string? ContentType, string? CacheControl) _answer = (HttpStatusCode.OK, "{}", "application/json", null);
 
         public List<HttpRequestMessage> Requests { get; } = [];
         public Exception? Failure { get; set; }
 
-        public void Answer(HttpStatusCode status, string body, string? contentType = "application/json") =>
-            _answer = (status, body, contentType);
+        public void Answer(HttpStatusCode status, string body, string? contentType = "application/json", string? cacheControl = null) =>
+            _answer = (status, body, contentType, cacheControl);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -203,17 +250,19 @@ public sealed class ContentSiteSourceTests
             if (Failure is not null) throw Failure;
             var content = new ByteArrayContent(Encoding.UTF8.GetBytes(_answer.Body));
             if (_answer.ContentType is not null) content.Headers.TryAddWithoutValidation("Content-Type", _answer.ContentType + "; charset=utf-8");
-            return Task.FromResult(new HttpResponseMessage(_answer.Status) { Content = content, RequestMessage = request });
+            var response = new HttpResponseMessage(_answer.Status) { Content = content, RequestMessage = request };
+            if (_answer.CacheControl is not null) response.Headers.TryAddWithoutValidation("Cache-Control", _answer.CacheControl);
+            return Task.FromResult(response);
         }
     }
 
-    private sealed class TestTenant(string id) : ITenantContext
+    internal sealed class TestTenant(string id) : ITenantContext
     {
         public TenantInfo? Tenant { get; } = new(id, id, TenantStatus.Active, [], "", "");
         public string? ResolvedBy => "test";
     }
 
-    private sealed class Monitor(SiteOptions value) : IOptionsMonitor<SiteOptions>
+    internal sealed class Monitor(SiteOptions value) : IOptionsMonitor<SiteOptions>
     {
         public SiteOptions CurrentValue => value;
         public SiteOptions Get(string? name) => value;

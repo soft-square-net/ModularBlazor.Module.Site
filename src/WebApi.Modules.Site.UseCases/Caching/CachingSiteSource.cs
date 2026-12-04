@@ -32,6 +32,13 @@ public sealed class CachingSiteSource(ISiteSource source, SiteCache cache, ICach
             list => list.Items.Sum(i => 100 + i.Addresses.Sum(a => a.Path.Length + 20)),
             token => source.ListPublishedAsync(page, pageSize, token), ct);
 
+    /// <summary>Kept per language and query (the subject comes from a checked path segment: no line break).</summary>
+    public Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct) =>
+        CachedAsync<SiteList?>("lists", query.Language,
+            $"{query.Kind}\n{query.Subject}\n{query.Page}\n{query.PageSize}\n{query.Display}\n{query.Heading}",
+            list => list!.Items.Sum(i => 200 + i.Title.Length + (i.Summary?.Length ?? 0) + i.Path.Length + (i.Html?.Length ?? 0)),
+            token => source.ListAsync(query, token), ct);
+
     private async Task<T> CachedAsync<T>(string kind, string? culture, string id, Func<T, int> size,
         Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {

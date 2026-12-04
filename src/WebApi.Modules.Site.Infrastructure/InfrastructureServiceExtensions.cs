@@ -5,6 +5,7 @@ using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
 namespace soft.square.net.WebApi.Modules.Site.Infrastructure;
@@ -14,7 +15,8 @@ public static class InfrastructureServiceExtensions
     /// <summary>
     /// The module's data access and its source, in the module's own container: the tenant DbContext (the cache stamp and
     /// the publication records), the integration inbox, and <see cref="ISiteSource"/>: Content's and ContentDesigner's
-    /// anonymous APIs behind the cache. A Readers source replaces <see cref="ContentSiteSource"/> here.
+    /// anonymous APIs behind the cache, and Module.Seo's site answers (<see cref="SiteSeoReader"/>). A Readers source replaces
+    /// <see cref="ContentSiteSource"/> here.
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
     {
@@ -29,6 +31,10 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<ContentSiteSource>();
         services.AddScoped<ISiteSource>(sp =>
             ActivatorUtilities.CreateInstance<CachingSiteSource>(sp, sp.GetRequiredService<ContentSiteSource>()));
+        // Module.Seo's public answers, behind the cache (SiteSeoReader).
+        services.AddScoped<ISiteSeo, SeoSiteSource>();
+        services.AddSingleton<SeoMemory>();
+        services.AddScoped<SiteSeoReader>();
         return services;
     }
 }
