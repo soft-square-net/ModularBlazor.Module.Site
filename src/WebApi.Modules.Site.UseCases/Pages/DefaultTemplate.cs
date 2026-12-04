@@ -41,19 +41,30 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     private const string AmpBoilerplate =
         "<style amp-boilerplate>body{-webkit-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-moz-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-ms-animation:-amp-start 8s steps(1,end) 0s 1 normal both;animation:-amp-start 8s steps(1,end) 0s 1 normal both}@-webkit-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-moz-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-ms-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-o-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}</style><noscript><style amp-boilerplate>body{-webkit-animation:none;-moz-animation:none;-ms-animation:none;animation:none}</style></noscript>";
 
-    /// <param name="canonical">The canonical link, a site-root path, already encoded.</param>
-    /// <param name="ampLink">The AMP page's link, encoded; left out on the AMP page itself.</param>
-    public string Post(SitePost post, string culture, bool amp, string canonical, string? ampLink)
+    /// <summary>The post's headline in the page's language: a translation is in the document's values, the title stays in its own.</summary>
+    public static string TitleOf(SitePost post)
+    {
+        var root = Property(post.Document, "content");
+        return Text(root, "headline") ?? Text(root, "title") ?? post.Title;
+    }
+
+    /// <param name="canonical">The canonical link, absolute or a site-root path, already encoded.</param>
+    /// <param name="ampLink">The AMP page's link, encoded; left out on the AMP page itself and while the tenant's AMP is off.</param>
+    /// <param name="alternates">The post in each of its languages (<c>hreflang</c>, then <c>x-default</c>), encoded; also the language switcher.</param>
+    public string Post(SitePost post, string culture, bool amp, string canonical, string? ampLink,
+        IReadOnlyList<Alternate>? alternates = null)
     {
         var root = Property(post.Document, "content");
         var summary = Text(post.Summary) ?? Text(root, "description");
-        // A translation is in the document's values; the post's title stays in its own language.
-        var title = Text(root, "headline") ?? Text(root, "title") ?? post.Title;
+        var title = TitleOf(post);
         var html = Head(culture, title, summary, amp);
         html.Append("<link rel=\"canonical\" href=\"").Append(Encode(canonical)).Append("\">");
         if (!amp && ampLink is not null) html.Append("<link rel=\"amphtml\" href=\"").Append(Encode(ampLink)).Append("\">");
+        Alternates(html, alternates);
         Style(html, amp);
-        html.Append("</head><body><main><article><h1>").Append(Encode(title)).Append("</h1>");
+        html.Append("</head><body><main>");
+        Switcher(html, culture, alternates);
+        html.Append("<article><h1>").Append(Encode(title)).Append("</h1>");
         var date = post.PublishedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         html.Append("<p class=\"meta\">").Append(Encode(SiteText.For(culture).Published))
             .Append(": <time datetime=\"").Append(post.PublishedAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture))
@@ -75,6 +86,113 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         Blocks(html, post.Document, 1);
         html.Append("</article></main></body></html>");
         return html.ToString();
+    }
+
+    /// <summary>The CSS of the site's list pages, besides the page's.</summary>
+    private const string ListCss =
+        "main.site-listing{max-width:64rem}" +
+        ".site-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;max-width:64rem;margin-inline:auto;padding:.75rem 1rem 0}" +
+        ".site-head .site-name{font-weight:700;font-size:1.25rem;text-decoration:none;color:inherit}" +
+        ".site-langs ul{list-style:none;margin:0;padding:0;display:flex;gap:.75rem;font-size:.95rem}" +
+        ".site-intro{color:#444;max-width:42rem}" +
+        ".site-list{list-style:none;margin:1.5rem 0;padding:0;display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))}" +
+        ".site-list img{max-width:100%;height:auto;display:block}.site-list h2,.site-list h3{font-size:1.15rem;line-height:1.4;margin-block:.5rem .25rem}" +
+        ".site-pager{display:flex;gap:1rem;align-items:center;justify-content:center;margin-block:2rem}" +
+        "@media (prefers-color-scheme:dark){.site-intro{color:#bbb}}";
+
+    /// <summary>
+    /// The site's page of a list (home, section, tag): the site's name and language switcher, the heading and description,
+    /// each post in its list display (as Content rendered it), the pager, and the head the page was given.
+    /// </summary>
+    public string List(ListPageModel page)
+    {
+        var html = Head(page.Culture, page.Title, page.Description, amp: false);
+        if (page.NoIndex) html.Append(PageInjection.NoIndexMeta);
+        html.Append("<link rel=\"canonical\" href=\"").Append(Encode(page.Canonical)).Append("\">");
+        Alternates(html, page.Alternates);
+        foreach (var feed in page.Feeds)
+            html.Append("<link rel=\"alternate\" type=\"").Append(feed.Type).Append("\" title=\"").Append(Encode(feed.Title))
+                .Append("\" href=\"").Append(Encode(feed.Href)).Append("\">");
+        html.Append(page.JsonLd);
+        html.Append("<style>").Append(Css).Append(ListCss).Append("</style></head><body>");
+        var text = SiteText.For(page.Culture);
+        html.Append("<header class=\"site-head\"><a class=\"site-name\" href=\"").Append(Encode(page.HomeHref)).Append("\">")
+            .Append(Encode(page.SiteName)).Append("</a>");
+        var languages = (page.Alternates ?? []).Where(a => a.Language != Alternate.Default).ToList();
+        if (languages.Count > 1)
+        {
+            html.Append("<nav class=\"site-langs\" aria-label=\"").Append(Encode(text.Languages)).Append("\"><ul>");
+            foreach (var language in languages)
+            {
+                html.Append("<li>");
+                if (string.Equals(language.Language, page.Culture, StringComparison.OrdinalIgnoreCase))
+                    html.Append("<span aria-current=\"true\" lang=\"").Append(Encode(language.Language)).Append("\">")
+                        .Append(Encode(SiteText.NameOf(language.Language))).Append("</span>");
+                else
+                    html.Append("<a href=\"").Append(Encode(language.Href)).Append("\" hreflang=\"").Append(Encode(language.Language))
+                        .Append("\" lang=\"").Append(Encode(language.Language)).Append("\">").Append(Encode(SiteText.NameOf(language.Language))).Append("</a>");
+                html.Append("</li>");
+            }
+            html.Append("</ul></nav>");
+        }
+        html.Append("</header>");
+        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
+        html.Append("<main class=\"site-listing\"><h1>").Append(Encode(page.Heading)).Append("</h1>");
+        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
+        html.Append("<ul class=\"site-list\">");
+        foreach (var item in page.Items)
+        {
+            html.Append("<li>");
+            // Content's list display, rendered by DynamicFields: its values are encoded there.
+            if (item.Html is { Length: > 0 } itemHtml) html.Append(itemHtml);
+            else
+            {
+                html.Append("<article><h2><a href=\"").Append(Encode(SiteAddress.Encode(item.Path))).Append("\">").Append(Encode(item.Title))
+                    .Append("</a></h2>");
+                if (item.Summary is { Length: > 0 } summary) html.Append("<p>").Append(Encode(summary)).Append("</p>");
+                html.Append("</article>");
+            }
+            html.Append("</li>");
+        }
+        html.Append("</ul>");
+        if (page.Pages > 1)
+        {
+            html.Append("<nav class=\"site-pager\" aria-label=\"").Append(Encode(text.Pages)).Append("\">");
+            if (page.Previous is { } previous)
+                html.Append("<a rel=\"prev\" href=\"").Append(Encode(previous)).Append("\">").Append(Encode(text.Previous)).Append("</a>");
+            html.Append("<span>").Append(Encode(text.PageOf(page.Page))).Append("</span>");
+            if (page.Next is { } next)
+                html.Append("<a rel=\"next\" href=\"").Append(Encode(next)).Append("\">").Append(Encode(text.Next)).Append("</a>");
+            html.Append("</nav>");
+        }
+        html.Append("</main></body></html>");
+        return html.ToString();
+    }
+
+    /// <summary>What a list page may load: its inline style, and the images of its posts' displays.</summary>
+    public const string ListCsp = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+    private static void Alternates(StringBuilder html, IReadOnlyList<Alternate>? alternates)
+    {
+        foreach (var alternate in alternates ?? [])
+            html.Append("<link rel=\"alternate\" hreflang=\"").Append(Encode(alternate.Language)).Append("\" href=\"")
+                .Append(Encode(alternate.Href)).Append("\">");
+    }
+
+    /// <summary>Links to the post in its other languages.</summary>
+    private static void Switcher(StringBuilder html, string culture, IReadOnlyList<Alternate>? alternates)
+    {
+        var others = (alternates ?? []).Where(a => a.Language != Alternate.Default
+                                                   && !string.Equals(a.Language, culture, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (others.Count == 0) return;
+        html.Append("<nav class=\"meta\" aria-label=\"").Append(Encode(SiteText.For(culture).Languages)).Append("\">");
+        for (var i = 0; i < others.Count; i++)
+        {
+            if (i > 0) html.Append(" · ");
+            html.Append("<a href=\"").Append(Encode(others[i].Href)).Append("\" hreflang=\"").Append(Encode(others[i].Language))
+                .Append("\" lang=\"").Append(Encode(others[i].Language)).Append("\">").Append(Encode(SiteText.NameOf(others[i].Language))).Append("</a>");
+        }
+        html.Append("</nav>");
     }
 
     public string Message(string culture, string title, string text)
@@ -177,4 +295,44 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
 
     [GeneratedRegex(@"\n[ \t]*\n", RegexOptions.None, matchTimeoutMilliseconds: 500)]
     private static partial Regex BlankLine();
+}
+
+/// <summary>A page in another language (<c>hreflang</c>), or the <c>x-default</c> one; its address encoded.</summary>
+public sealed record Alternate(string Language, string Href)
+{
+    public const string Default = "x-default";
+}
+
+/// <summary>A feed of a list page: its type (RSS or Atom), title and address.</summary>
+public sealed record FeedLink(string Type, string Title, string Href)
+{
+    public const string Rss = "application/rss+xml";
+    public const string Atom = "application/atom+xml";
+}
+
+/// <summary>What the site's page of a list shows (<see cref="DefaultTemplate.List"/>); addresses encoded.</summary>
+public sealed class ListPageModel
+{
+    public required string Culture { get; init; }
+    /// <summary>The <c>&lt;title&gt;</c>: Module.Seo's (" – page 2" included), or the site's own.</summary>
+    public required string Title { get; init; }
+    public string? Description { get; init; }
+    /// <summary>The <c>&lt;h1&gt;</c>: the section's or tag's name, or the site's on the home page.</summary>
+    public required string Heading { get; init; }
+    /// <summary>The section's or tag's description, shown under the heading.</summary>
+    public string? Intro { get; init; }
+    public required string Canonical { get; init; }
+    public bool NoIndex { get; init; }
+    public required IReadOnlyList<SiteListEntry> Items { get; init; }
+    public int Page { get; init; } = 1;
+    public int Pages { get; init; } = 1;
+    public string? Previous { get; init; }
+    public string? Next { get; init; }
+    public IReadOnlyList<Crumb> Breadcrumbs { get; init; } = [];
+    public IReadOnlyList<Alternate>? Alternates { get; init; }
+    public IReadOnlyList<FeedLink> Feeds { get; init; } = [];
+    /// <summary>The page's JSON-LD script.</summary>
+    public string JsonLd { get; init; } = "";
+    public required string SiteName { get; init; }
+    public required string HomeHref { get; init; }
 }

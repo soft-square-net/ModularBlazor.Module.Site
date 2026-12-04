@@ -14,7 +14,7 @@ public sealed class FormatPageTests
     private readonly SiteOptions _options = new() { Formats = { BeaconUrl = "https://readers.example/v1/formats/beacon" } };
 
     private Task<SiteResponse> Get(string path, string? format = null, string? lang = null) =>
-        Samples.Pages(_source, options: _options, formats: _formats)
+        Samples.Pages(_source, options: _options, formats: _formats, seo: new FakeSeo { Settings = Samples.SeoSettings(amp: true) })
             .GetAsync(new SiteRequest(path, lang, null, "https://news.example", format), TestContext.Current.CancellationToken);
 
     private static JsonElement Config(string html)
@@ -71,17 +71,20 @@ public sealed class FormatPageTests
     [Fact]
     public async Task A_designed_page_gets_the_chooser_and_AMP_never_does()
     {
-        _source.Publish(Samples.Post());
+        _source.Publish(Samples.Post(path: "/en/news/a-headline", language: "en"));
         _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head><title>d</title></head><body>designed</body></html>";
         _source.Views[("p1", SiteView.Amp)] = "<!doctype html><html amp><head></head><body>amp</body></html>";
 
-        var page = await Get("news/a-headline");
-        page.Body.ShouldStartWith("<!doctype html><html><head><title>d</title><script type=\"application/json\" id=\"site-formats\">");
-        page.Body.ShouldEndWith("</head><body>designed</body></html>");
+        var page = await Get("en/news/a-headline");
+        // After the breadcrumbs' JSON-LD, before </head>.
+        page.Body.ShouldStartWith("<!doctype html><html><head><title>d</title><script type=\"application/ld+json\">");
+        page.Body.ShouldContain("</script><script type=\"application/json\" id=\"site-formats\">");
+        page.Body.ShouldEndWith("</nav>designed</body></html>");
         page.ContentSecurityPolicy.ShouldBeNull();
 
-        var amp = await Get("amp/p1/a-headline");
-        amp.Body.ShouldBe("<!doctype html><html amp><head></head><body>amp</body></html>");
+        var amp = await Get("amp/en/news/a-headline");
+        amp.Body.ShouldNotContain("site-formats");
+        amp.Body.ShouldEndWith("</head><body>amp</body></html>");
     }
 
     [Fact]

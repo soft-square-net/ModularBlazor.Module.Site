@@ -3,17 +3,34 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 
-/// <param name="Path">The site path asked for, decoded, without its leading slash (<c>news/some-slug</c>).</param>
+/// <param name="Path">The site path asked for, decoded, without its leading slash (<c>en/news/some-slug</c>).</param>
 /// <param name="Lang">The <c>?lang=</c> of the request.</param>
 /// <param name="AcceptLanguage">The browser's languages; used for error pages only.</param>
 /// <param name="BaseUrl">The site's absolute address without a trailing slash, for the sitemap; null when unknown.</param>
 /// <param name="Format">The <c>?format=</c> of the request: a post's page in that format (a variant), not indexed.</param>
 public sealed record SiteRequest(string Path, string? Lang = null, string? AcceptLanguage = null, string? BaseUrl = null,
-    string? Format = null);
+    string? Format = null)
+{
+    /// <summary>The host name the reader asked (the gateway's <c>X-Forwarded-Host</c>), lower case; null when unknown.</summary>
+    public string? Host { get; init; }
+
+    /// <summary><c>http</c> or <c>https</c>, as the reader asked.</summary>
+    public string Scheme { get; init; } = "https";
+
+    /// <summary>The query string as sent, without its <c>?</c>; null when there is none.</summary>
+    public string? Query { get; init; }
+
+    /// <summary>The <c>?page=</c> of a list page.</summary>
+    public string? Page { get; init; }
+
+    /// <summary>The tenant's name: the site's name when Module.Seo gives none.</summary>
+    public string? SiteName { get; init; }
+}
 
 /// <summary>How a browser or a CDN may keep an answer.</summary>
 public enum SiteCaching
@@ -28,43 +45,53 @@ public enum SiteCaching
     Immutable
 }
 
-/// <param name="NoIndex">Search engines must not index it (<c>X-Robots-Tag: noindex</c>): a format variant.</param>
+/// <param name="NoIndex">Search engines must not index it (<c>X-Robots-Tag: noindex</c>): a format variant, a thin tag, or
+/// every answer of a site that may not be indexed.</param>
+/// <param name="CacheControl">The <c>Cache-Control</c> Module.Seo gave a crawl file, instead of <paramref name="Caching"/>'s.</param>
 public sealed record SiteResponse(int Status, string? ContentType, string Body, SiteCaching Caching,
-    string? Location = null, string? ContentSecurityPolicy = null, bool VariesByLanguage = false, bool NoIndex = false)
+    string? Location = null, string? ContentSecurityPolicy = null, bool VariesByLanguage = false, bool NoIndex = false,
+    string? CacheControl = null)
 {
     public const string Html = "text/html; charset=utf-8";
 }
 
 /// <summary>
-/// The public site: what each address answers (scoped). It reads through <see cref="ISiteSource"/> only.
-/// <list type="bullet">
-/// <item><c>/{prefix}/{slug}</c> (the prefix may hold slashes): the post, 301 when it moved, 410 when it was taken down;</item>
-/// <item><c>/amp/{publicId}/{slug}</c>: its AMP page; another slug is redirected to the right one;</item>
-/// <item><c>/{prefix}/{slug}?format={key}</c>: the post in one of the site's formats (a variant, never indexed);</item>
-/// <item><c>/sitemap.xml</c>, <c>/sitemap-{n}.xml</c>, <c>/robots.txt</c>, and <c>/site-formats.js</c>.</item>
+/// The public site: what each address answers (scoped). It reads published data through <see cref="ISiteSource"/> and
+/// Module.Seo's settings through <see cref="SiteSeoReader"/>. In this order:
+/// <list type="number">
+/// <item>another site host: 301 to the language's host (Module.Seo's <c>hosts</c>) or the primary host;</item>
+/// <item>Module.Seo's manual redirects (301, 302, 410);</item>
+/// <item><c>/</c>: 301 to the default language's home page, <c>/{language}/</c> (never chosen by the reader's IP);</item>
+/// <item>the crawl files, forwarded to Module.Seo: <c>robots.txt</c>, <c>.well-known/tdmrep.json</c>, the sitemaps,
+/// <c>llms.txt</c> and the feeds (Site's plain sitemap and <c>robots.txt</c> without it);</item>
+/// <item><c>/amp/{language}/…</c>: the post's AMP page, or 301 to its page while the tenant's AMP is off;</item>
+/// <item><c>/{language}/</c>, <c>/{language}/{term-slug}</c>, <c>/{language}{tagPrefix}/{slug}</c>: the home, section and
+/// tag pages, <c>?page=2</c> and on;</item>
+/// <item>any other address: a post (Content answers 301 for old addresses and <c>?lang=</c>), or 410, or 404;
+/// <c>?format={key}</c>: the post in one of the site's formats (a variant, never indexed).</item>
 /// </list>
-/// A source that cannot answer makes a 503, never a 404 and never the default template.
+/// A source that cannot answer makes a 503, never a 404 and never the default template. While the environment may not be
+/// indexed, every answer is <c>noindex</c> and pages show a "staging" ribbon.
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
-    IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats)
+    IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo)
 {
+    /// <summary>The highest <c>?page=</c> a list page answers.</summary>
+    public const int MaxPage = 10_000;
+
+    /// <summary>The settings this request follows, once read (the language of its error pages).</summary>
+    private SiteSettings? _settings;
+
     public async Task<SiteResponse> GetAsync(SiteRequest request, CancellationToken ct)
     {
         var lang = SiteAddress.IsCulture(request.Lang) ? request.Lang : null;
         try
         {
-            if (SiteAddress.Segments(request.Path) is not { } segments) return NotFound(request, lang);
-            return segments switch
-            {
-                ["robots.txt"] => Robots(request),
-                [FormatScript.File] => new SiteResponse(200, FormatScript.ContentType, FormatScript.Text, SiteCaching.Immutable),
-                ["sitemap.xml"] => await SitemapAsync(request, lang, null, ct),
-                [var file] when SitemapNumber(file) is { } n => await SitemapAsync(request, lang, n, ct),
-                [SiteAddress.Amp, var publicId, var slug] => await AmpAsync(request, lang, publicId, slug, ct),
-                { Length: > 1 } when request.Format is not null => await VariantAsync(request, lang, "/" + request.Path, ct),
-                { Length: > 1 } => await PostAsync(request, lang, "/" + request.Path, ct),
-                _ => NotFound(request, lang)
-            };
+            if (request.Path == FormatScript.File)
+                return new SiteResponse(200, FormatScript.ContentType, FormatScript.Text, SiteCaching.Immutable);
+            var settings = _settings = await seo.SettingsAsync(ct);
+            var response = await AnswerAsync(request, lang, settings, ct);
+            return settings.Indexable || response.NoIndex ? response : response with { NoIndex = true };
         }
         catch (SiteSourceException e)
         {
@@ -74,7 +101,294 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
     }
 
-    private async Task<SiteResponse> PostAsync(SiteRequest request, string? lang, string path, CancellationToken ct)
+    private async Task<SiteResponse> AnswerAsync(SiteRequest request, string? lang, SiteSettings settings, CancellationToken ct)
+    {
+        // One trailing slash is the home page's (/en/); on any other address it is taken off below.
+        var trailing = request.Path.EndsWith('/');
+        var path = trailing ? request.Path[..^1] : request.Path;
+        var segments = path.Length == 0 ? [] : SiteAddress.Segments(path);
+        if (segments is null || (trailing && path.Length == 0)) return NotFound(request, lang);
+        var urls = new SiteUrls(settings, request);
+
+        if (HostRedirect(request, settings, segments) is { } elsewhere) return elsewhere;
+
+        if (settings.Seo == SeoState.Active
+            && (await seo.RedirectsAsync(settings, ct)).Match("/" + request.Path, request.Query) is { } manual)
+            return manual.Status == 410
+                ? Gone(request, lang)
+                : new SiteResponse(manual.Status, null, "", SiteCaching.Revalidate, Location: RedirectTable.Location(manual.To!));
+
+        if (segments.Length == 0)
+            return Redirect(SiteUrls.Home(settings.LanguageOf(lang) ?? HostLanguage(request, settings) ?? settings.DefaultLanguage));
+
+        if (CrawlPath(segments, settings) is { } file) return await FileAsync(request, lang, settings, file, ct);
+
+        if (segments[0] == SiteAddress.Amp && segments.Length > 1) return await AmpAsync(request, lang, settings, urls, segments[1..], ct);
+
+        if (settings.LanguageOf(segments[0]) is { } language && ListOf(segments, settings) is { } list)
+        {
+            var canonical = ListPath(settings, list.Kind, language, list.Subject);
+            // The language in its own letters (/EN/ → /en/), the home page with its slash, the others without.
+            if (segments[0] != language || trailing != (list.Kind == SiteListKind.All))
+                return Redirect(canonical + PageQuery(request.Page));
+            return await ListPageAsync(request, lang, settings, urls, language, list.Kind, list.Subject, ct);
+        }
+
+        if (segments.Length < 2) return NotFound(request, lang);
+        if (trailing) return Redirect(SiteAddress.Encode("/" + path) + (request.Query is { Length: > 0 } q ? "?" + q : ""));
+        return request.Format is not null
+            ? await VariantAsync(request, lang, "/" + path, ct)
+            : await PostAsync(request, lang, settings, urls, "/" + path, ct);
+    }
+
+    // ---- hosts --------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A page of a language on another host than that language's (or the primary host): 301 there, path and query kept.
+    /// An address without a language (a crawl file) is served on any of the site's hosts; on any other host it goes to the
+    /// primary host. Nothing moves while Module.Seo names no primary host.
+    /// </summary>
+    private static SiteResponse? HostRedirect(SiteRequest request, SiteSettings settings, string[] segments)
+    {
+        if (request.Host is not { Length: > 0 } host || settings.PrimaryHost is null) return null;
+        var first = segments.Length == 0 ? null : segments[0] == SiteAddress.Amp && segments.Length > 1 ? segments[1] : segments[0];
+        var language = settings.LanguageOf(first);
+        var target = language is not null ? settings.HostOf(language) : settings.IsSiteHost(host) ? null : settings.PrimaryHost;
+        if (target is null || SameHost(target, host)) return null;
+        var location = $"{(request.Scheme == "http" ? "http" : "https")}://{target}/{SiteAddress.Encode(request.Path)}"
+                       + (request.Query is { Length: > 0 } query ? "?" + query : "");
+        return new SiteResponse(301, null, "", SiteCaching.Revalidate, Location: location);
+    }
+
+    /// <summary>The language whose own host the request came on (<c>/</c> on <c>en.example.com</c> is English), if any.</summary>
+    private static string? HostLanguage(SiteRequest request, SiteSettings settings) =>
+        request.Host is { } host && !SameHost(host, settings.PrimaryHost ?? "")
+            ? settings.Languages.FirstOrDefault(l => settings.Hosts.TryGetValue(l, out var h) && SameHost(h, host))
+            : null;
+
+    private static bool SameHost(string a, string b) => string.Equals(WithoutPort(a), WithoutPort(b), StringComparison.OrdinalIgnoreCase);
+
+    private static string WithoutPort(string host)
+    {
+        var colon = host.LastIndexOf(':');
+        return colon > 0 && !host.EndsWith(']') ? host[..colon] : host;
+    }
+
+    // ---- crawl files --------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The path of a crawl file Module.Seo answers, or null: <c>robots.txt</c>, <c>.well-known/tdmrep.json</c>,
+    /// <c>sitemap.xml</c> and <c>sitemap-*.xml</c>, <c>llms.txt</c>, and the feeds of the home, section and tag pages
+    /// (<c>{language}/feed.xml</c>, <c>{language}/{term-slug}/atom.xml</c>, <c>{language}{tagPrefix}/{slug}/feed.xml</c>).
+    /// </summary>
+    private static string? CrawlPath(string[] segments, SiteSettings settings)
+    {
+        switch (segments)
+        {
+            case ["robots.txt"] or [".well-known", "tdmrep.json"] or ["sitemap.xml"] or ["llms.txt"]:
+                return string.Join('/', segments);
+            case [var file] when file.StartsWith("sitemap-", StringComparison.Ordinal) && file.EndsWith(".xml", StringComparison.Ordinal):
+                return file;
+        }
+        if (segments.Length < 2 || segments[^1] is not ("feed.xml" or "atom.xml") || settings.LanguageOf(segments[0]) is null) return null;
+        var page = segments[..^1];
+        return page.Length is 1 or 2 || IsTagPage(page, settings) ? string.Join('/', segments) : null;
+    }
+
+    private async Task<SiteResponse> FileAsync(SiteRequest request, string? lang, SiteSettings settings, string path, CancellationToken ct)
+    {
+        if (settings.Seo == SeoState.Unavailable)
+            throw new SiteSourceException($"Module.Seo could not be asked for /{path}.");
+        if (settings.Seo == SeoState.Active)
+        {
+            if (path == "llms.txt" && !settings.LlmsTxt) return NotFound(request, lang);
+            if (await seo.FileAsync(settings, path, ct) is { } file)
+                return file.Status switch
+                {
+                    200 => new SiteResponse(200, file.ContentType ?? "text/plain; charset=utf-8", file.Body, SiteCaching.Page,
+                        CacheControl: file.CacheControl),
+                    404 => NotFound(request, lang),
+                    _ => throw new SiteSourceException($"Module.Seo answered {file.Status} for /{path}.")
+                };
+            // Module.Seo went away since its settings were read: the plain files, as without it.
+        }
+        return path switch
+        {
+            "robots.txt" => Robots(request, settings),
+            "sitemap.xml" when settings.Indexable => await SitemapAsync(request, lang, null, ct),
+            _ when settings.Indexable && SitemapNumber(path) is { } n => await SitemapAsync(request, lang, n, ct),
+            _ => NotFound(request, lang)
+        };
+    }
+
+    /// <summary>
+    /// Site's plain sitemap, without Module.Seo: every published address. Its addresses are absolute, so it needs the
+    /// site's address.
+    /// </summary>
+    private async Task<SiteResponse> SitemapAsync(SiteRequest request, string? lang, int? file, CancellationToken ct)
+    {
+        if (request.BaseUrl is not { } baseUrl) return NotFound(request, lang);
+        var page = await source.ListPublishedAsync(file ?? 1, Sitemaps.PostsPerFile, ct);
+        var files = Sitemaps.FileCount(page.Total);
+        if (file > files) return NotFound(request, lang);
+        var xml = file is null && files > 1 ? Sitemaps.Index(baseUrl, files) : Sitemaps.Urls(baseUrl, page.Items);
+        return new SiteResponse(200, "application/xml; charset=utf-8", xml, SiteCaching.Page);
+    }
+
+    /// <summary>Site's plain <c>robots.txt</c>, without Module.Seo: everything allowed, or nothing while the site may not be indexed.</summary>
+    private static SiteResponse Robots(SiteRequest request, SiteSettings settings) =>
+        new(200, "text/plain; charset=utf-8",
+            !settings.Indexable
+                ? "User-agent: *\nDisallow: /\n"
+                : "User-agent: *\nAllow: /\n" + (request.BaseUrl is { } baseUrl ? $"\nSitemap: {baseUrl}/sitemap.xml\n" : ""),
+            SiteCaching.Page);
+
+    /// <summary><c>sitemap-{n}.xml</c>, n from 1, written one way only.</summary>
+    private static int? SitemapNumber(string file)
+    {
+        const string start = "sitemap-", end = ".xml";
+        if (!file.StartsWith(start, StringComparison.Ordinal) || !file.EndsWith(end, StringComparison.Ordinal)
+            || file.Length <= start.Length + end.Length) return null;
+        var digits = file[start.Length..^end.Length];
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+               && n is >= 1 and <= Sitemaps.MaxFiles && digits[0] != '0'
+            ? n
+            : null;
+    }
+
+    // ---- list pages ---------------------------------------------------------------------------------------------------
+
+    /// <summary>Which list page a path of a language is: its home (one segment), a section (two), or a tag page.</summary>
+    private static (SiteListKind Kind, string? Subject)? ListOf(string[] segments, SiteSettings settings) =>
+        segments.Length switch
+        {
+            1 => (SiteListKind.All, null),
+            _ when IsTagPage(segments, settings) => (SiteListKind.Concept, segments[^1]),
+            2 => (SiteListKind.Term, segments[1]),
+            _ => null
+        };
+
+    /// <summary><c>{language}{tagPrefix}/{slug}</c>.</summary>
+    private static bool IsTagPage(string[] segments, SiteSettings settings)
+    {
+        var prefix = settings.TagSegments;
+        return prefix.Count > 0 && segments.Length == prefix.Count + 2 && segments[1..^1].SequenceEqual(prefix, StringComparer.Ordinal);
+    }
+
+    /// <summary>A list page's path, encoded: <c>/en/</c>, <c>/en/politics</c>, <c>/en/tags/metro</c>.</summary>
+    private static string ListPath(SiteSettings settings, SiteListKind kind, string language, string? subject) => kind switch
+    {
+        SiteListKind.Term => SiteAddress.Encode($"/{language}/{subject}"),
+        SiteListKind.Concept => SiteAddress.Encode($"/{language}{settings.TagPrefix}/{subject}"),
+        _ => SiteUrls.Home(language)
+    };
+
+    private static string PageQuery(int page) => page > 1 ? "?page=" + page.ToString(CultureInfo.InvariantCulture) : "";
+
+    private static string PageQuery(string? page) => ParsePage(page) is { } n ? PageQuery(n) : "";
+
+    /// <summary><c>?page=</c>: 1 when absent; null when it is not a page number (2 to <see cref="MaxPage"/>, or 1).</summary>
+    private static int? ParsePage(string? page) =>
+        page is null ? 1
+        : int.TryParse(page, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= MaxPage && page[0] != '0' ? n
+        : null;
+
+    /// <summary>
+    /// The home, a section or a tag page: a page of Content's list in the language, each post in the site's list display,
+    /// with Module.Seo's head values (title with " – page 2", description, <c>noindex</c> of a thin tag), its own canonical
+    /// address per page, breadcrumbs, JSON-LD, the feeds and, on the home page, the page in the other languages.
+    /// </summary>
+    private async Task<SiteResponse> ListPageAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls,
+        string language, SiteListKind kind, string? subject, CancellationToken ct)
+    {
+        // ?lang= names another language: the same page there.
+        if (settings.LanguageOf(lang) is { } asked && asked != language)
+            return Redirect(ListPath(settings, kind, asked, subject));
+        if (ParsePage(request.Page) is not { } page) return NotFound(request, lang);
+        var path = ListPath(settings, kind, language, subject);
+        // The first page has one address: without ?page=1.
+        if (request.Page is not null && page == 1) return Redirect(path);
+
+        var o = options.CurrentValue;
+        var pageSize = Math.Clamp(o.ListPageSize, 1, 100);
+        var display = string.IsNullOrWhiteSpace(o.ListDisplay) ? "card" : o.ListDisplay.Trim();
+        var list = await source.ListAsync(new SiteListQuery(language, kind, subject, page, pageSize, display), ct);
+        if (list is null || (kind != SiteListKind.All && list.Subject is null)) return NotFound(request, lang);
+        // An id, or the slug in other letters: the page at the subject's own slug.
+        if (list.Subject is { } named && named.Slug != subject && SiteAddress.Segments(named.Slug) is [_])
+            return Redirect(ListPath(settings, kind, language, named.Slug) + PageQuery(page));
+        if (page > 1 && list.Items.Count == 0) return NotFound(request, lang);
+
+        var text = SiteText.For(language);
+        var homeHead = await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct);
+        var siteName = homeHead?.Title ?? request.SiteName ?? request.Host ?? "";
+        var name = list.Subject?.Name;
+        var head = kind == SiteListKind.All && page == 1
+            ? homeHead
+            : await seo.HeadAsync(settings, kind switch
+            {
+                SiteListKind.Term => new SeoHeadQuery(SeoHeadQuery.Section, language, page, name, list.Subject?.Description),
+                SiteListKind.Concept => new SeoHeadQuery(SeoHeadQuery.Tag, language, page, name, list.Subject?.Description, list.Subject?.Id),
+                _ => new SeoHeadQuery(SeoHeadQuery.Home, language, page)
+            }, ct);
+        var suffix = page > 1 ? " – " + text.PageOf(page) : "";
+        head ??= new SeoHead(name is null ? siteName + suffix : $"{name}{suffix} – {siteName}", list.Subject?.Description, false);
+
+        var homePath = SiteUrls.Home(language);
+        var homeUrl = urls.Absolute(language, homePath);
+        var canonical = urls.Absolute(language, path + PageQuery(page));
+        var crumbs = name is null ? [] : new List<Crumb> { new(text.Home, homePath), new(name) };
+        var itemList = SiteJsonLd.ItemList(list.Items.Select(i => urls.Absolute(language, SiteAddress.Encode(i.Path))), (page - 1) * pageSize + 1);
+        var jsonLd = kind == SiteListKind.All
+            ? SiteJsonLd.Graph(
+                SiteJsonLd.WebSite(homeUrl, siteName, language, urls.Origin(null) + "/#publisher"),
+                SiteJsonLd.Publisher(urls.Origin(null) + "/#publisher", urls.Origin(null) + "/", siteName),
+                itemList)
+            : SiteJsonLd.CollectionPage(
+                new CollectionPageInfo(canonical, name + suffix, list.Subject?.Description, language,
+                    kind == SiteListKind.Concept ? list.Subject : null, homeUrl, siteName),
+                itemList,
+                SiteJsonLd.BreadcrumbList([new Crumb(text.Home, homeUrl), new Crumb(name!)]));
+
+        var feedPath = path.TrimEnd('/');
+        var model = new ListPageModel
+        {
+            Culture = language,
+            Title = head.Title,
+            Description = head.Description,
+            Heading = name ?? siteName,
+            Intro = list.Subject?.Description,
+            Canonical = canonical,
+            NoIndex = head.NoIndex || !settings.Indexable,
+            Items = list.Items,
+            Page = page,
+            Pages = list.Pages,
+            Previous = page > 1 ? path + PageQuery(page - 1) : null,
+            Next = page < list.Pages ? path + PageQuery(page + 1) : null,
+            Breadcrumbs = crumbs,
+            // The home page in each language (page 1 only); sections and tags list other posts in each language.
+            Alternates = kind == SiteListKind.All && page == 1 && settings.Languages.Count > 1
+                ? [.. settings.Languages.Select(l => new Alternate(l, urls.Absolute(l, SiteUrls.Home(l)))),
+                    new Alternate(Alternate.Default, urls.Absolute(null, "/"))]
+                : null,
+            Feeds = settings.Seo == SeoState.Active
+                ? [new FeedLink(FeedLink.Rss, (name ?? siteName) + " – RSS", feedPath + "/feed.xml"),
+                    new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
+                : [],
+            JsonLd = SiteJsonLd.Script(jsonLd),
+            SiteName = siteName,
+            HomeHref = homePath
+        };
+        var html = template.List(model);
+        if (!settings.Indexable) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: DefaultTemplate.ListCsp,
+            NoIndex: model.NoIndex);
+    }
+
+    // ---- posts --------------------------------------------------------------------------------------------------------
+
+    private async Task<SiteResponse> PostAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string path,
+        CancellationToken ct)
     {
         var resolution = await source.ResolveAsync(path, lang, ct);
         switch (resolution.Status)
@@ -84,13 +398,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             case SiteAddressStatus.Moved:
                 if (!SiteAddress.IsSitePath(resolution.Location))
                     throw new SiteSourceException($"The source answered a move of {path} to '{resolution.Location}', which is not a site path.");
-                // A move to the same address would never end.
-                return resolution.Location == path ? NotFound(request, lang) : Redirect(SiteAddress.Encode(resolution.Location!) + SiteAddress.Query(lang));
+                // A move to the same address would never end. Content's location already names the language (?lang= included).
+                return resolution.Location == path ? NotFound(request, lang) : Redirect(SiteAddress.Encode(resolution.Location!));
             case SiteAddressStatus.Found when resolution.PublicId is { } publicId:
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 // Taken down between the two answers.
                 if (post is null) return NotFound(request, lang);
-                return await RenderAsync(post, lang, path, SiteView.Page, ct);
+                return await RenderAsync(post, path, SiteView.Page, settings, urls, ct);
             default:
                 return NotFound(request, lang);
         }
@@ -114,8 +428,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             case SiteAddressStatus.Gone:
                 return Gone(request, lang);
             case SiteAddressStatus.Moved when SiteAddress.IsSitePath(resolution.Location) && resolution.Location != path:
-                return Redirect(SiteAddress.Encode(resolution.Location!) + SiteAddress.Query(lang)
-                                + (lang is null ? "?" : "&") + "format=" + key);
+                return Redirect(SiteAddress.Encode(resolution.Location!) + "?format=" + key);
             case SiteAddressStatus.Found when resolution.PublicId is { } publicId:
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 if (post is null) return NotFound(request, lang);
@@ -131,57 +444,141 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     private string CultureOf(SitePost post) =>
         SiteText.CultureOf(post.Language, post.Title + " " + post.Summary + " " + post.Body, options.CurrentValue.DefaultCulture);
 
-    private async Task<SiteResponse> AmpAsync(SiteRequest request, string? lang, string publicId, string slug, CancellationToken ct)
+    /// <summary>
+    /// <c>/amp/{language}/…</c>: the AMP page of the post at <c>/{language}/…</c>; an address that moved goes to the AMP page
+    /// of where it went. While the tenant's AMP is off, 301 to the post's page. The AMP addresses made before language
+    /// subfolders, <c>/amp/{publicId}/{slug}</c>, go to the post's.
+    /// </summary>
+    private async Task<SiteResponse> AmpAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string[] rest,
+        CancellationToken ct)
     {
-        if (!SiteAddress.IsPublicId(publicId)) return NotFound(request, lang);
-        var post = await source.GetPostAsync(publicId, lang, ct);
-        if (post is null)
-            return await IsGoneAsync(publicId, ct) ? Gone(request, lang) : NotFound(request, lang);
-        if (!SiteAddress.IsSitePath(post.CanonicalPath)) return NotFound(request, lang);
+        if (rest is [var publicId, _] && settings.LanguageOf(publicId) is null && SiteAddress.IsPublicId(publicId))
+        {
+            var post = await source.GetPostAsync(publicId, lang, ct);
+            if (post is null) return await IsGoneAsync(publicId, ct) ? Gone(request, lang) : NotFound(request, lang);
+            return SiteAddress.IsSitePath(post.CanonicalPath)
+                ? Redirect((settings.Amp ? "/" + SiteAddress.Amp : "") + SiteAddress.Encode(post.CanonicalPath!))
+                : NotFound(request, lang);
+        }
 
-        // The slug names the language, so ask what is at it under the post's prefix: without a language, the post's
-        // canonical address may be another language's than the text it comes with.
-        var resolution = post.UrlPrefix is { Length: > 0 } prefix
-            ? await source.ResolveAsync($"/{prefix}/{slug}", lang, ct)
-            : SiteResolution.NotFound;
-        if (resolution.PublicId == publicId && resolution.Status == SiteAddressStatus.Found)
+        var path = "/" + string.Join('/', rest);
+        if (!settings.Amp) return Redirect(SiteAddress.Encode(path));
+        var resolution = await source.ResolveAsync(path, lang, ct);
+        switch (resolution.Status)
         {
-            post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
-            if (post is null || !SiteAddress.IsSitePath(post.CanonicalPath)) return NotFound(request, lang);
+            case SiteAddressStatus.Gone:
+                return Gone(request, lang);
+            case SiteAddressStatus.Moved when SiteAddress.IsSitePath(resolution.Location) && resolution.Location != path:
+                return Redirect("/" + SiteAddress.Amp + SiteAddress.Encode(resolution.Location!));
+            case SiteAddressStatus.Found when resolution.PublicId is { } id:
+                var post = resolution.Post ?? await source.GetPostAsync(id, lang ?? resolution.Culture, ct);
+                if (post is null) return NotFound(request, lang);
+                return await RenderAsync(post, path, SiteView.Amp, settings, urls, ct);
+            default:
+                return NotFound(request, lang);
         }
-        else
-        {
-            // An earlier slug goes to the one that replaced it, a wrong one to the post's.
-            var current = resolution.PublicId == publicId && resolution.Status == SiteAddressStatus.Moved
-                          && SiteAddress.IsSitePath(resolution.Location)
-                ? resolution.Location!
-                : post.CanonicalPath!;
-            // Never to itself: the post's own slug is served though nothing resolves at it.
-            if (SiteAddress.LastSegment(current) != slug)
-                return Redirect(SiteAddress.AmpPath(publicId, current) + SiteAddress.Query(lang));
-        }
-        return await RenderAsync(post, lang, null, SiteView.Amp, ct);
     }
 
-    /// <summary>The designed view of the post; the default template only when the source says it has none.</summary>
-    private async Task<SiteResponse> RenderAsync(SitePost post, string? lang, string? path, SiteView view, CancellationToken ct)
+    /// <summary>
+    /// The designed view of the post; the default template only when the source says it has none. Either way with the
+    /// breadcrumbs, without the <c>amphtml</c> link while AMP is off, and with <c>noindex</c> and the ribbon while the
+    /// site may not be indexed.
+    /// </summary>
+    private async Task<SiteResponse> RenderAsync(SitePost post, string path, SiteView view, SiteSettings settings, SiteUrls urls,
+        CancellationToken ct)
     {
         var culture = CultureOf(post);
-        // AMP is never personalized.
-        var chooser = view == SiteView.Page ? await ChooserAsync(post, culture, ct) : null;
-        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
-            return new SiteResponse(200, SiteResponse.Html, chooser is null ? designed : FormatScript.Inject(designed, chooser), SiteCaching.Page);
-
-        var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath : null;
-        // The language stays in the links only when it chose the text and the address does not.
-        var query = SiteAddress.Query(lang is not null && string.Equals(lang, post.Language, StringComparison.OrdinalIgnoreCase) ? lang : null);
-        var canonical = SiteAddress.Encode(canonicalPath ?? path!) + query;
         var amp = view == SiteView.Amp;
-        var ampLink = canonicalPath is null ? null : SiteAddress.AmpPath(post.PublicId, canonicalPath) + query;
-        var html = template.Post(post, culture, amp, canonical, ampLink);
-        return new SiteResponse(200, SiteResponse.Html, chooser is null ? html : FormatScript.Inject(html, chooser), SiteCaching.Page,
-            ContentSecurityPolicy: amp ? DefaultTemplate.AmpCsp
-                : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null));
+        var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
+        var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
+        var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
+        // AMP is never personalized.
+        var chooser = amp ? null : await ChooserAsync(post, culture, ct);
+
+        string html;
+        string? csp = null;
+        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
+            html = settings.Amp ? designed : PageInjection.WithoutAmpLink(designed);
+        else
+        {
+            var ampLink = !amp && settings.Amp && SiteAddress.IsSitePath(post.CanonicalPath)
+                ? urls.Absolute(language, "/" + SiteAddress.Amp + SiteAddress.Encode(post.CanonicalPath!))
+                : null;
+            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls));
+            csp = amp ? DefaultTemplate.AmpCsp
+                : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
+        }
+
+        var text = SiteText.For(culture);
+        var (shown, written) = await PostCrumbsAsync(post, language, canonical, urls, ct);
+        html = PageInjection.InHead(html, SiteJsonLd.Script(SiteJsonLd.BreadcrumbList(written)));
+        // AMP pages allow no inline style: no visible trail or ribbon there.
+        if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
+        if (!settings.Indexable)
+        {
+            html = PageInjection.InHead(html, PageInjection.NoIndexMeta);
+            if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
+        }
+        if (chooser is not null) html = FormatScript.Inject(html, chooser);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
+    }
+
+    /// <summary>The post in each of its languages, then <c>x-default</c> (its own language's), when it has more than one.</summary>
+    private static IReadOnlyList<Alternate>? Alternates(SitePost post, SiteUrls urls)
+    {
+        var addresses = post.Addresses.Where(a => SiteAddress.IsCulture(a.Culture) && SiteAddress.IsSitePath(a.Path))
+            .GroupBy(a => a.Culture!.ToLowerInvariant()).Select(g => g.First()).ToList();
+        if (addresses.Count < 2) return null;
+        return [.. addresses.Select(a => new Alternate(a.Culture!.ToLowerInvariant(), urls.Absolute(a.Culture!.ToLowerInvariant(), SiteAddress.Encode(a.Path)))),
+            new Alternate(Alternate.Default, urls.Absolute(addresses[0].Culture!.ToLowerInvariant(), SiteAddress.Encode(addresses[0].Path)))];
+    }
+
+    /// <summary>
+    /// Home › Section › Post: the section is the post's category's Taxonomies term, named and addressed as its list in the
+    /// language gives it. Without one (or when the list cannot be read) the trail is Home › Post.
+    /// </summary>
+    private async Task<(IReadOnlyList<Crumb> Shown, IReadOnlyList<Crumb> Written)> PostCrumbsAsync(SitePost post, string language,
+        string canonical, SiteUrls urls, CancellationToken ct)
+    {
+        var text = SiteText.For(language);
+        var home = SiteUrls.Home(language);
+        List<Crumb> shown = [new(text.Home, home)];
+        List<Crumb> written = [new(text.Home, urls.Absolute(language, home))];
+        if (SectionTerm(post.CategoryId) is { } term)
+        {
+            try
+            {
+                if (await source.ListAsync(new SiteListQuery(language, SiteListKind.Term, term, PageSize: 1), ct) is { Subject: { } section }
+                    && SiteAddress.Segments(section.Slug) is [_])
+                {
+                    var sectionPath = SiteAddress.Encode($"/{language}/{section.Slug}");
+                    shown.Add(new Crumb(section.Name, sectionPath));
+                    written.Add(new Crumb(section.Name, urls.Absolute(language, sectionPath)));
+                }
+            }
+            catch (SiteSourceException e)
+            {
+                log.LogWarning(e, "The section of post {PublicId} could not be read for its breadcrumbs", post.PublicId);
+            }
+        }
+        var title = DefaultTemplate.TitleOf(post);
+        shown.Add(new Crumb(title));
+        written.Add(new Crumb(title, canonical));
+        return (shown, written);
+    }
+
+    /// <summary>
+    /// The Taxonomies term of a Content category id, as Module.Seo reads it: the number after the last <c>-</c> of
+    /// <c>{pressId}-{termId}</c>; another id (a category made before terms) is tried as a term slug.
+    /// </summary>
+    public static string? SectionTerm(string? categoryId)
+    {
+        if (string.IsNullOrWhiteSpace(categoryId)) return null;
+        var id = categoryId.Trim();
+        var dash = id.LastIndexOf('-');
+        var tail = dash >= 0 ? id[(dash + 1)..] : id;
+        var term = tail.Length > 0 && tail.All(char.IsAsciiDigit) ? tail : id;
+        return SiteAddress.Segments(term) is [_] ? term : null;
     }
 
     /// <summary>
@@ -206,34 +603,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
     }
 
-    private async Task<SiteResponse> SitemapAsync(SiteRequest request, string? lang, int? file, CancellationToken ct)
-    {
-        // A sitemap's addresses are absolute.
-        if (request.BaseUrl is not { } baseUrl) return NotFound(request, lang);
-        var page = await source.ListPublishedAsync(file ?? 1, Sitemaps.PostsPerFile, ct);
-        var files = Sitemaps.FileCount(page.Total);
-        if (file > files) return NotFound(request, lang);
-        var xml = file is null && files > 1 ? Sitemaps.Index(baseUrl, files) : Sitemaps.Urls(baseUrl, page.Items);
-        return new SiteResponse(200, "application/xml; charset=utf-8", xml, SiteCaching.Page);
-    }
-
-    private static SiteResponse Robots(SiteRequest request) =>
-        new(200, "text/plain; charset=utf-8",
-            "User-agent: *\nAllow: /\n" + (request.BaseUrl is { } baseUrl ? $"\nSitemap: {baseUrl}/sitemap.xml\n" : ""),
-            SiteCaching.Page);
-
-    /// <summary><c>sitemap-{n}.xml</c>, n from 1, written one way only.</summary>
-    private static int? SitemapNumber(string file)
-    {
-        const string start = "sitemap-", end = ".xml";
-        if (!file.StartsWith(start, StringComparison.Ordinal) || !file.EndsWith(end, StringComparison.Ordinal)
-            || file.Length <= start.Length + end.Length) return null;
-        var digits = file[start.Length..^end.Length];
-        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
-               && n is >= 1 and <= Sitemaps.MaxFiles && digits[0] != '0'
-            ? n
-            : null;
-    }
+    // ---- answers ------------------------------------------------------------------------------------------------------
 
     private static SiteResponse Redirect(string location) =>
         new(301, null, "", SiteCaching.Revalidate, Location: location);
@@ -254,9 +624,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         new(status, SiteResponse.Html, template.Message(text.Culture, title, message), caching,
             ContentSecurityPolicy: DefaultTemplate.PageCsp, VariesByLanguage: true);
 
-    /// <summary><c>?lang=</c>, else the browser's first language, else the default one.</summary>
+    /// <summary><c>?lang=</c>, else the language folder, else the browser's first language, else the default one.</summary>
     private string ErrorCulture(SiteRequest request, string? lang)
     {
+        if (lang is null && _settings?.LanguageOf(request.Path.Split('/', 2)[0]) is { } folder) return folder;
         var preferred = request.AcceptLanguage?.Split(',', 2)[0].Split(';', 2)[0].Trim();
         return lang ?? (SiteAddress.IsCulture(preferred) ? preferred! : options.CurrentValue.DefaultCulture ?? "en");
     }

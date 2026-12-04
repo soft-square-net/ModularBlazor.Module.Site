@@ -15,7 +15,7 @@ public sealed class SiteModule : IRuntimeModule
 {
     public ModuleManifest Manifest { get; } = new("site", "Site", "0.1.0", "site")
     {
-        Description = "Site: the public, server-rendered pages of published posts, their AMP pages, redirects, sitemap.xml and robots.txt, and the reader's choice of a post's format.",
+        Description = "Site: the public, server-rendered site: a subfolder per language, the home, section and tag pages, published posts and their AMP pages, redirects and the primary host, the crawl files (forwarded to Module.Seo, or a plain sitemap.xml and robots.txt), and the reader's choice of a post's format.",
         // ApiBaseUrl is the gateway, for Content and ContentDesigner. Empty: the pages answer 503 until it is set.
         DefaultSettings = new Dictionary<string, string?>
         {
@@ -25,6 +25,11 @@ public sealed class SiteModule : IRuntimeModule
             ["Site:CacheSizeMegabytes"] = "64",
             ["Site:BrowserCacheSeconds"] = "0",
             ["Site:DefaultCulture"] = "en",
+            // The languages (subfolders) of a tenant whose Module.Seo profile names none, and the home, section and tag
+            // pages' list display and page size.
+            ["Site:Languages"] = "en,ar",
+            ["Site:ListDisplay"] = "card",
+            ["Site:ListPageSize"] = "20",
             ["Site:PublicBaseUrl"] = "",
             ["Site:RequestTimeoutSeconds"] = "10",
             // Reader formats of a tenant Module.Readers sent none for (off, contextual, personalized, measure), and

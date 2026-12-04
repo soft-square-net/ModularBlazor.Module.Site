@@ -17,6 +17,8 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
+using soft.square.net.WebApi.Contracts.Indexing;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 using soft.square.net.WebApi.Modules.Site.Web;
 
@@ -30,6 +32,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
 {
     private readonly SiteDatabase _database = new();
     private readonly Gateway _gateway = new();
+    private readonly Indexing _indexing = new();
     private WebApplication _app = null!;
     private HttpClient _client = null!;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -53,6 +56,10 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddSingleton<RichTextSanitizer>();
         services.AddSingleton<DefaultTemplate>();
         services.AddScoped<ISiteFormats, SiteFormatsReader>();
+        services.AddScoped<ISiteSeo, SeoSiteSource>();
+        services.AddSingleton<SeoMemory>();
+        services.AddScoped<SiteSeoReader>();
+        services.AddSingleton<IEnvironmentIndexing>(_indexing);
         services.AddScoped<SitePages>();
         _app = builder.Build();
         new SiteRoutes().AddRoutes(_app.MapGroup("/api/site"));
@@ -90,7 +97,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var body = await first.Content.ReadAsStringAsync(Ct);
         body.ShouldContain("dir=\"rtl\"");
         body.ShouldContain($"<script src=\"{FormatScript.Url}\" defer></script>");
-        _gateway.Paths[0].ShouldStartWith("/api/content/public/resolve?prefix=news%2Flocal&slug=%D9%85");
+        _gateway.Paths.ShouldContain(p => p.StartsWith("/api/content/public/resolve?prefix=news%2Flocal&slug=%D9%85"));
 
         var again = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"), ("If-None-Match", first.Headers.ETag!.Tag));
         again.StatusCode.ShouldBe(HttpStatusCode.NotModified);
@@ -175,7 +182,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var moved = await Get("/news/old?lang=ar");
 
         moved.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
-        moved.Headers.Location!.OriginalString.ShouldBe($"/news/local/{Uri.EscapeDataString("مرحبا")}?lang=ar");
+        moved.Headers.Location!.OriginalString.ShouldBe($"/news/local/{Uri.EscapeDataString("مرحبا")}");
         moved.Headers.CacheControl!.NoCache.ShouldBeTrue();
     }
 
@@ -190,13 +197,104 @@ public sealed class PublicRouteTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheRootAndUnknownAddressesAreNotFoundPages()
+    public async Task UnknownAddressesAreNotFoundPages()
     {
-        foreach (var path in new[] { "", "/", "/nothing", "/news/..%2F..%2Fadmin" })
+        foreach (var path in new[] { "/nothing", "/news/..%2F..%2Fadmin", "/de/" })
         {
             var response = await Get(path);
             response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public async Task TheRootGoesToTheDefaultLanguagesHome(string path)
+    {
+        var root = await Get(path);
+
+        root.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
+        root.Headers.Location!.OriginalString.ShouldBe("/en/");
+    }
+
+    [Fact]
+    public async Task TheHomePageIsServedAtItsFolderWithItsSlash()
+    {
+        _gateway.Seo = true;
+
+        var home = await Get("/ar/", ("X-Forwarded-Host", "news.example"));
+
+        home.StatusCode.ShouldBe(HttpStatusCode.OK);
+        home.Headers.GetValues("Content-Security-Policy").ShouldBe([DefaultTemplate.ListCsp]);
+        var html = await home.Content.ReadAsStringAsync(Ct);
+        html.ShouldContain("<html lang=\"ar\" dir=\"rtl\">");
+        html.ShouldContain("<title>اليومية</title>");
+        html.ShouldContain("<article data-df-display=\"card\">خبر</article>");
+        html.ShouldContain("href=\"/ar/feed.xml\"");
+        _gateway.Paths.ShouldContain("/api/content/public/lists/ar?page=1&pageSize=20&display=card&heading=2");
+        _gateway.Paths.ShouldContain("/api/seo/site/head.json?page=home&language=ar&pageNumber=1");
+
+        var bare = await Get("/ar", ("X-Forwarded-Host", "news.example"));
+        bare.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
+        bare.Headers.Location!.OriginalString.ShouldBe("/ar/");
+
+        var second = await Get("/ar/?page=1", ("X-Forwarded-Host", "news.example"));
+        second.Headers.Location!.OriginalString.ShouldBe("/ar/");
+    }
+
+    [Fact]
+    public async Task CrawlFilesAreForwardedToModuleSeoWithTheirHeaders()
+    {
+        _gateway.Seo = true;
+
+        var feed = await Get("/ar/feed.xml", ("X-Forwarded-Host", "news.example"));
+
+        feed.StatusCode.ShouldBe(HttpStatusCode.OK);
+        feed.Content.Headers.ContentType!.ToString().ShouldBe("application/rss+xml; charset=utf-8");
+        feed.Headers.CacheControl!.ToString().ShouldBe("public, max-age=300");
+        (await feed.Content.ReadAsStringAsync(Ct)).ShouldBe("<rss/>");
+        _gateway.Paths.ShouldContain("/api/seo/site/ar/feed.xml");
+
+        (await Get("/sitemap-posts-1999-01.xml", ("X-Forwarded-Host", "news.example"))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AnotherHostGoesToThePrimaryHost()
+    {
+        _gateway.Seo = true;
+
+        var moved = await Get("/ar/news/x?a=1", ("X-Forwarded-Host", "old.example"), ("X-Forwarded-Proto", "https"));
+
+        moved.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
+        moved.Headers.Location!.OriginalString.ShouldBe("https://news.example/ar/news/x?a=1");
+    }
+
+    [Fact]
+    public async Task AManualRedirectIsApplied()
+    {
+        _gateway.Seo = true;
+
+        var moved = await Get("/old-section", ("X-Forwarded-Host", "news.example"));
+
+        moved.StatusCode.ShouldBe(HttpStatusCode.MovedPermanently);
+        moved.Headers.Location!.OriginalString.ShouldBe("/ar/politics");
+        (await Get("/gone", ("X-Forwarded-Host", "news.example"))).StatusCode.ShouldBe(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task NotIndexableEveryAnswerIsNoindexAndRobotsDisallowsAll()
+    {
+        _indexing.Indexable = false;
+
+        var robots = await Get("/robots.txt");
+        (await robots.Content.ReadAsStringAsync(Ct)).ShouldBe("User-agent: *\nDisallow: /\n");
+        robots.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
+
+        var page = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"));
+        page.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
+        var html = await page.Content.ReadAsStringAsync(Ct);
+        html.ShouldContain("<meta name=\"robots\" content=\"noindex\">");
+        html.ShouldContain("class=\"site-staging\"");
     }
 
     [Fact]
@@ -232,14 +330,45 @@ public sealed class PublicRouteTests : IAsyncLifetime
         public string? ResolvedBy => "host";
     }
 
+    private sealed class Indexing : IEnvironmentIndexing
+    {
+        public bool Indexable { get; set; } = true;
+    }
+
     private sealed class Gateway : HttpMessageHandler
     {
         public List<string> Paths { get; } = [];
+
+        /// <summary>Whether Module.Seo is active for the tenant (without it nothing is mapped at its routes).</summary>
+        public bool Seo { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.PathAndQuery;
             lock (Paths) Paths.Add(path);
+            if (path.StartsWith("/api/seo/site/"))
+            {
+                if (!Seo) return Respond(HttpStatusCode.NotFound, "", "text/plain");
+                if (path == "/api/seo/site/settings.json") return Respond(HttpStatusCode.OK, """
+                    {"version":3,"indexable":true,"amp":false,"primaryHost":"news.example","hosts":{"ar":"news.example","en":"news.example"},
+                     "languages":["ar","en"],"tagPrefix":"/tags","thinTagThreshold":3,"llmsTxt":false}
+                    """, "application/json");
+                if (path == "/api/seo/site/redirects.json") return Respond(HttpStatusCode.OK,
+                    """{"items":[{"from":"/old-section","to":"/ar/politics","status":301},{"from":"/gone","to":null,"status":410}]}""", "application/json");
+                if (path.StartsWith("/api/seo/site/head.json")) return Respond(HttpStatusCode.OK,
+                    """{"page":"home","language":"ar","pageNumber":1,"title":"اليومية","description":"أخبار","noindex":false}""", "application/json");
+                if (path == "/api/seo/site/ar/feed.xml")
+                {
+                    var feed = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<rss/>", System.Text.Encoding.UTF8, "application/rss+xml") };
+                    feed.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromSeconds(300) };
+                    return Task.FromResult(feed);
+                }
+                return Respond(HttpStatusCode.NotFound, """{"status":404}""", "application/problem+json");
+            }
+            if (path.StartsWith("/api/content/public/lists/ar?")) return Respond(HttpStatusCode.OK, """
+                {"language":"ar","page":1,"pageSize":20,"total":1,"items":[{"publicId":"p1","title":"خبر","firstPublishedAt":"2026-12-04T08:00:00Z",
+                 "path":"/ar/news/khabar","html":"<article data-df-display=\"card\">خبر</article>"}]}
+                """, "application/json");
             if (path.Contains("slug=broken")) return Respond(HttpStatusCode.InternalServerError, "{}", "application/json");
             if (path.Contains("slug=old")) return Respond(HttpStatusCode.OK, """{"status":"moved","publicId":"p1","location":"/news/local/مرحبا"}""", "application/json");
             if (path.Contains("slug=%D9%85")) return Respond(HttpStatusCode.OK, """

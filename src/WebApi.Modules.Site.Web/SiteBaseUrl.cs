@@ -31,6 +31,19 @@ public static class SiteBaseUrl
             : null;
     }
 
+    /// <summary>The host name (and port) the reader asked, lower case: the gateway's <c>X-Forwarded-Host</c>, else the request's.</summary>
+    public static string? RequestHost(HttpRequest request)
+    {
+        var host = First(request.Headers["X-Forwarded-Host"].ToString()) ?? request.Host.Value;
+        return host is { Length: > 0 and <= 260 } && host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or ':' or '[' or ']')
+            ? host.ToLowerInvariant()
+            : null;
+    }
+
+    /// <summary><c>http</c> when the reader asked over http (the gateway's <c>X-Forwarded-Proto</c>), else <c>https</c>.</summary>
+    public static string RequestScheme(HttpRequest request) =>
+        (First(request.Headers["X-Forwarded-Proto"].ToString()) ?? request.Scheme) == "http" ? "http" : "https";
+
     private static string? First(string header) => header.Length == 0 ? null : header.Split(',')[0].Trim();
 
     private static string WithoutPort(string host)

@@ -21,11 +21,19 @@ public static class PublicPage
         IOptionsMonitor<SiteOptions> options, CancellationToken ct, string? path = null)
     {
         // The route value is decoded (except %2F, which stays as it is and matches no address).
+        var query = http.Request.QueryString.HasValue ? http.Request.QueryString.Value![1..] : null;
         var request = new SiteRequest(path ?? "",
             http.Request.Query["lang"] is [{ } lang] ? lang : null,
             http.Request.Headers.AcceptLanguage.ToString(),
             SiteBaseUrl.Of(options.CurrentValue.PublicBaseUrl, tenant.Required, http.Request),
-            http.Request.Query["format"] is [{ } format] ? format : null);
+            http.Request.Query["format"] is [{ } format] ? format : null)
+        {
+            Host = SiteBaseUrl.RequestHost(http.Request),
+            Scheme = SiteBaseUrl.RequestScheme(http.Request),
+            Query = query is { Length: > 0 and <= 2048 } && !query.Any(char.IsControl) ? query : null,
+            Page = http.Request.Query["page"] is [{ } pageNumber] ? pageNumber : http.Request.Query.ContainsKey("page") ? "" : null,
+            SiteName = tenant.Required.Name
+        };
         var page = await pages.GetAsync(request, ct);
         return new PublicResult(page, options.CurrentValue.BrowserCacheSeconds);
     }
@@ -44,7 +52,7 @@ public sealed class PublicResult(SiteResponse page, int browserCacheSeconds) : I
         if (page.ContentSecurityPolicy is { } csp) headers.ContentSecurityPolicy = csp;
         if (page.VariesByLanguage) headers.Vary = "Accept-Language";
         if (page.NoIndex) headers["X-Robots-Tag"] = "noindex";
-        headers.CacheControl = page.Caching switch
+        headers.CacheControl = page.CacheControl ?? page.Caching switch
         {
             SiteCaching.Immutable => "public, max-age=31536000, immutable",
             SiteCaching.Page when browserCacheSeconds > 0 => $"public, max-age={browserCacheSeconds}",

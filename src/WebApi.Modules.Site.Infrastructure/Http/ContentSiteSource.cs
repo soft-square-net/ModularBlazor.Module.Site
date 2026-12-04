@@ -32,6 +32,27 @@ public sealed class SiteHttpClient : IDisposable
 
     public HttpClient Client { get; }
 
+    /// <summary>
+    /// GET <paramref name="url"/> (relative to <see cref="SiteOptions.ApiBaseUrl"/>, the gateway) for the tenant, the whole
+    /// answer read within the client's timeout. Throws <see cref="SiteSourceException"/> when it cannot be sent or read.
+    /// </summary>
+    public async Task<HttpResponseMessage> SendAsync(SiteOptions options, string tenant, string service, string url, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(options.ApiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUrl)
+            || baseUrl.Scheme is not ("http" or "https"))
+            throw new SiteSourceException("Site:ApiBaseUrl is not set: give the Site module the gateway's address on the Host Modules page.");
+        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUrl, url));
+        request.Headers.Add(TenancyNames.Header, tenant);
+        try
+        {
+            return await Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new SiteSourceException($"{service} could not be reached.", e);
+        }
+    }
+
     public void Dispose() => Client.Dispose();
 }
 
@@ -47,16 +68,29 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private sealed record PostWire(string? PublicId, string? Title, DateTimeOffset PublishedAt, JsonElement Document,
-        List<string>? Languages, List<string>? ServedLanguages, string? UrlPrefix, string? CanonicalPath, string? Body);
+        List<string>? Languages, List<string>? ServedLanguages, string? UrlPrefix, string? CanonicalPath, string? Body,
+        string? Language = null, string? OriginalLanguage = null, List<AddressWire>? Addresses = null, string? CategoryId = null);
 
-    private sealed record ResolvedWire(string? Status, string? PublicId, string? Location, PostWire? Post);
+    private sealed record ResolvedWire(string? Status, string? PublicId, string? Location, PostWire? Post, string? Language = null);
 
     private sealed record AddressWire(string? Culture, string? Path);
+
+    private sealed record SubjectWire(string? Id, string? Name, string? Slug, string? Description, string? Type, List<string>? SameAs);
+
+    private sealed record ListItemWire(string? PublicId, string? Title, string? Summary, DateTimeOffset FirstPublishedAt, string? Path,
+        string? Html);
+
+    private sealed record ListWire(int Page, int PageSize, int Total, SubjectWire? Term, SubjectWire? Concept, List<ListItemWire>? Items);
 
     private sealed record ItemWire(string? PublicId, List<AddressWire>? Addresses, DateTimeOffset UpdatedAt);
 
     private sealed record PageWire(int Total, List<ItemWire>? Items);
 
+    /// <summary>
+    /// <c>GET /public/resolve?prefix=&amp;slug=</c>: the prefix is everything before the slug, the language folder and a
+    /// news date included (<c>en/news/2026/12/04</c>). <c>culture</c> is the old <c>?lang=</c>, which Content answers with a
+    /// move to that language's address.
+    /// </summary>
     public async Task<SiteResolution> ResolveAsync(string path, string? culture, CancellationToken ct)
     {
         // Content asks for the two parts: the slug is the last segment, the prefix all before it.
@@ -70,7 +104,8 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         if (answer.PublicId is not { Length: > 0 } publicId) throw Unexpected(Content, "an address without a public id");
         return answer.Status switch
         {
-            "found" when answer.Post is not null => new SiteResolution(SiteAddressStatus.Found, publicId, Culture: culture, Post: Post(answer.Post)),
+            "found" when answer.Post is not null => new SiteResolution(SiteAddressStatus.Found, publicId,
+                Culture: answer.Language ?? answer.Post.Language ?? culture, Post: Post(answer.Post)),
             "moved" when answer.Location is not null => new SiteResolution(SiteAddressStatus.Moved, publicId, answer.Location),
             "gone" => new SiteResolution(SiteAddressStatus.Gone, publicId),
             _ => throw Unexpected(Content, $"the address status '{answer.Status}'")
@@ -124,13 +159,40 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
                 [.. (i.Addresses ?? []).Where(a => a.Path is not null).Select(a => new SiteLink(a.Culture, a.Path!))], i.UpdatedAt))]);
     }
 
+    /// <summary>
+    /// <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>; null for Content's "no such term or
+    /// concept" (its problem document).
+    /// </summary>
+    public async Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct)
+    {
+        var url = $"api/content/public/lists/{Uri.EscapeDataString(query.Language)}" + query.Kind switch
+        {
+            SiteListKind.Term => "/terms/" + Uri.EscapeDataString(query.Subject ?? ""),
+            SiteListKind.Concept => "/concepts/" + Uri.EscapeDataString(query.Subject ?? ""),
+            _ => ""
+        } + $"?page={query.Page}&pageSize={query.PageSize}"
+          + (query.Display is { Length: > 0 } display ? $"&display={Uri.EscapeDataString(display)}&heading={query.Heading}" : "");
+        if (await ReadAsync<ListWire>(Content, url, ct) is not { } list) return null;
+        var subject = (query.Kind == SiteListKind.Concept ? list.Concept : list.Term) is { Id.Length: > 0, Name.Length: > 0, Slug.Length: > 0 } s
+            ? new SiteSubject(s.Id!, s.Name!, s.Slug!, s.Description, s.Type, s.SameAs)
+            : null;
+        return new SiteList(query.Language, list.Page, list.PageSize, list.Total, query.Kind == SiteListKind.All ? null : subject,
+            [.. (list.Items ?? []).Where(i => i.PublicId is { Length: > 0 } && i.Title is not null && SiteAddress.IsSitePath(i.Path))
+                .Select(i => new SiteListEntry(i.PublicId!, i.Title!, i.Summary, i.Path!, i.FirstPublishedAt, i.Html))]);
+    }
+
     private SitePost Post(PostWire post)
     {
         if (post.PublicId is not { Length: > 0 } publicId || post.Title is null || post.Document.ValueKind != JsonValueKind.Object)
             throw Unexpected(Content, "a post without its id, title or document");
         return new SitePost(publicId, post.Title, post.PublishedAt, post.Document.Clone(),
-            post.ServedLanguages is [var served, ..] ? served : null, post.UrlPrefix, post.CanonicalPath, post.Languages ?? [],
-            post.Body);
+            post.Language is { Length: > 0 } language ? language : post.ServedLanguages is [var served, ..] ? served : null,
+            post.UrlPrefix, post.CanonicalPath, post.Languages ?? [], post.Body)
+        {
+            OriginalLanguage = post.OriginalLanguage is { Length: > 0 } original ? original : null,
+            Addresses = [.. (post.Addresses ?? []).Where(a => a.Path is not null).Select(a => new SiteLink(a.Culture, a.Path!))],
+            CategoryId = post.CategoryId
+        };
     }
 
     /// <summary>
@@ -151,23 +213,8 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         catch (JsonException e) { throw new SiteSourceException($"{service} answered something that is not the expected JSON.", e); }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string service, string url, CancellationToken ct)
-    {
-        if (!Uri.TryCreate(options.CurrentValue.ApiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUrl)
-            || baseUrl.Scheme is not ("http" or "https"))
-            throw new SiteSourceException("Site:ApiBaseUrl is not set: give the Site module the gateway's address on the Host Modules page.");
-        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUrl, url));
-        request.Headers.Add(TenancyNames.Header, tenant.Required.Id);
-        try
-        {
-            // Reads the whole answer, up to the client's limit, within its timeout.
-            return await http.Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
-        }
-        catch (Exception e) when (e is HttpRequestException || (e is OperationCanceledException && !ct.IsCancellationRequested))
-        {
-            throw new SiteSourceException($"{service} could not be reached.", e);
-        }
-    }
+    private Task<HttpResponseMessage> SendAsync(string service, string url, CancellationToken ct) =>
+        http.SendAsync(options.CurrentValue, tenant.Required.Id, service, url, ct);
 
     private static SiteSourceException Failure(string service, HttpResponseMessage response) =>
         new($"{service} answered {(int)response.StatusCode} for {response.RequestMessage?.RequestUri?.AbsolutePath}.");

@@ -28,14 +28,25 @@ public sealed record SiteResolution(SiteAddressStatus Status, string? PublicId =
 
 /// <summary>A published post in one language: only what readers may see.</summary>
 /// <param name="Document">Content's published document in this language: <c>{ schemaId, content, children: [...] }</c>.</param>
-/// <param name="Language">The translation the text came from; null: the post's own language, which the source does not name.</param>
-/// <param name="UrlPrefix">The first part of the post's address; null for a post without one.</param>
-/// <param name="CanonicalPath">The post's address in this language, <c>/{prefix}/{slug}</c>; null when it has none.</param>
+/// <param name="Language">The language of this page (Content's <c>language</c>: the served translation's, else the post's own);
+/// null when the source does not name it.</param>
+/// <param name="UrlPrefix">The kind's part of the post's address; null for a post without one.</param>
+/// <param name="CanonicalPath">The post's address in this language, <c>/{language}/{prefix}/{slug}</c>; null when it has none.</param>
 /// <param name="Languages">The languages the post is translated into.</param>
 /// <param name="Body">The published plain-text body, when the document does not hold it.</param>
 public sealed record SitePost(string PublicId, string Title, DateTimeOffset PublishedAt, JsonElement Document,
     string? Language, string? UrlPrefix, string? CanonicalPath, IReadOnlyList<string> Languages,
-    string? Body = null, string? Summary = null);
+    string? Body = null, string? Summary = null)
+{
+    /// <summary>The language the post is written in; null when the source does not name it.</summary>
+    public string? OriginalLanguage { get; init; }
+
+    /// <summary>The post's address in each of its languages, its own language first (<c>hreflang</c>, the language switcher).</summary>
+    public IReadOnlyList<SiteLink> Addresses { get; init; } = [];
+
+    /// <summary>Content's category of the post (<c>{pressId}-{termId}</c>): its section, for the breadcrumbs.</summary>
+    public string? CategoryId { get; init; }
+}
 
 /// <summary>Which designed view of a post.</summary>
 public enum SiteView
@@ -52,6 +63,41 @@ public sealed record SiteListItem(string PublicId, IReadOnlyList<SiteLink> Addre
 
 /// <summary>One page of the published posts, in a stable order.</summary>
 public sealed record SiteListPage(int Total, IReadOnlyList<SiteListItem> Items);
+
+/// <summary>Which posts a list holds: all of a language, those filed under a section term, or those naming a concept.</summary>
+public enum SiteListKind
+{
+    All,
+    Term,
+    Concept
+}
+
+/// <summary>
+/// A page of a public list (Content: <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>), newest first.
+/// </summary>
+/// <param name="Subject">The term's or concept's id or slug, for <see cref="SiteListKind.Term"/> and <see cref="SiteListKind.Concept"/>.</param>
+/// <param name="Display">The list display each item's HTML is rendered with (<c>card</c>, <c>teaser</c>, <c>list-item</c>); null: no HTML.</param>
+/// <param name="Heading">The heading level of each item's title, 2 to 6.</param>
+public sealed record SiteListQuery(string Language, SiteListKind Kind = SiteListKind.All, string? Subject = null, int Page = 1,
+    int PageSize = 20, string? Display = null, int Heading = 2);
+
+/// <summary>
+/// The section term or concept a list is about, in the list's language. <see cref="Type"/> and <see cref="SameAs"/> are a
+/// concept's (its schema.org type, links to Wikidata and Wikipedia).
+/// </summary>
+public sealed record SiteSubject(string Id, string Name, string Slug, string? Description = null, string? Type = null,
+    IReadOnlyList<string>? SameAs = null);
+
+/// <summary>A post of a list: its address in the list's language and, when a display was asked, its HTML.</summary>
+public sealed record SiteListEntry(string PublicId, string Title, string? Summary, string Path, DateTimeOffset PublishedAt,
+    string? Html = null);
+
+/// <summary>A page of a public list and what it is about (null for <see cref="SiteListKind.All"/>).</summary>
+public sealed record SiteList(string Language, int Page, int PageSize, int Total, SiteSubject? Subject, IReadOnlyList<SiteListEntry> Items)
+{
+    /// <summary>How many pages the list has (at least one).</summary>
+    public int Pages => Math.Max(1, (int)Math.Ceiling(Total / (double)Math.Max(1, PageSize)));
+}
 
 /// <summary>
 /// The source could not answer (it is down, refused, or answered something unexpected). It is never "not found" or "no

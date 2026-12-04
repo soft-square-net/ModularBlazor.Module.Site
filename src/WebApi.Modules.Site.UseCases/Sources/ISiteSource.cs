@@ -8,7 +8,8 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 /// Moved with the Location; 410: Gone; 404: NotFound);</item>
 /// <item><see cref="GetPostAsync"/>: <c>GET /v1/posts/{publicId}?culture=</c> (404: null);</item>
 /// <item><see cref="GetViewAsync"/>: <c>GET /v1/posts/{publicId}/html|amp?culture=</c> (404: null, no such view);</item>
-/// <item><see cref="ListPublishedAsync"/>: the entries of <c>GET /v1/sitemap.xml</c>, a page at a time.</item>
+/// <item><see cref="ListPublishedAsync"/>: the entries of <c>GET /v1/sitemap.xml</c>, a page at a time;</item>
+/// <item><see cref="ListAsync"/>: its lists by language, section and tag.</item>
 /// </list>
 /// Every method throws <see cref="SiteSourceException"/> when it cannot answer.
 /// </summary>
@@ -33,4 +34,9 @@ public interface ISiteSource
 
     /// <summary>The published posts that have an address. <paramref name="page"/> starts at 1.</summary>
     Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct);
+
+    /// <summary>
+    /// A page of a public list (the home, section and tag pages); null when the list's term or concept does not exist.
+    /// </summary>
+    Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct);
 }
