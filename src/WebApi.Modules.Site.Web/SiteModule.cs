@@ -15,7 +15,7 @@ public sealed class SiteModule : IRuntimeModule
 {
     public ModuleManifest Manifest { get; } = new("site", "Site", "0.1.0", "site")
     {
-        Description = "Site: the public, server-rendered pages of published posts, their AMP pages, redirects, sitemap.xml and robots.txt.",
+        Description = "Site: the public, server-rendered pages of published posts, their AMP pages, redirects, sitemap.xml and robots.txt, and the reader's choice of a post's format.",
         // ApiBaseUrl is the gateway, for Content and ContentDesigner. Empty: the pages answer 503 until it is set.
         DefaultSettings = new Dictionary<string, string?>
         {
@@ -26,7 +26,13 @@ public sealed class SiteModule : IRuntimeModule
             ["Site:BrowserCacheSeconds"] = "0",
             ["Site:DefaultCulture"] = "en",
             ["Site:PublicBaseUrl"] = "",
-            ["Site:RequestTimeoutSeconds"] = "10"
+            ["Site:RequestTimeoutSeconds"] = "10",
+            // Reader formats of a tenant Module.Readers sent none for (off, contextual, personalized, measure), and
+            // Readers' beacon address (empty: nothing is ever sent).
+            ["Site:Formats:Consent"] = "contextual",
+            ["Site:Formats:Exploration"] = "10",
+            ["Site:Formats:Allowed"] = "full,full-visual,full-skim,full-long-read,full-listen",
+            ["Site:Formats:BeaconUrl"] = ""
         },
         // Integration event patterns this module handles: the host binds the module's queue to them at install.
         Subscriptions = SiteSubscriptions.All

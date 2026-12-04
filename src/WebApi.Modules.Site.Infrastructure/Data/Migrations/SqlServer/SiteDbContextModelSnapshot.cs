@@ -114,6 +114,43 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Data.Migrations.Sql
                     b.ToTable("cache_stamps", "site");
                 });
 
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.FormatAggregate.FormatPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Allowed")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("nvarchar(1400)");
+
+                    b.Property<string>("Consent")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Exploration")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("format_policies", "site");
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Site.Core.PublicationAggregate.PublicationState", b =>
                 {
                     b.Property<int>("Id")

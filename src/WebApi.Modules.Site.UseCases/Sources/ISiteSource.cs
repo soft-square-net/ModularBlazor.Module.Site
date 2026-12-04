@@ -24,6 +24,13 @@ public interface ISiteSource
     /// <summary>The post's designed page as a whole HTML document, or null when it has no published design.</summary>
     Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct);
 
+    /// <summary>
+    /// The post's page rendered in a format (a page display of its kind, <c>full-{name}</c>), as a whole HTML document;
+    /// null when the post is not published or its kind has no such display. Content: <c>GET
+    /// /api/content/public/{publicId}/render?display=&amp;culture=</c>; Readers (later): its <c>views.formats</c>.
+    /// </summary>
+    Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct);
+
     /// <summary>The published posts that have an address. <paramref name="page"/> starts at 1.</summary>
     Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct);
 }

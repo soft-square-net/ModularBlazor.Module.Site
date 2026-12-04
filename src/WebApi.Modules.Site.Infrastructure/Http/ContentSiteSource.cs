@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Site.UseCases;
+using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
@@ -94,6 +95,24 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         if (response.Content.Headers.ContentType?.MediaType is not "text/html") throw Unexpected(Designer, "something that is not an HTML page");
         var html = await response.Content.ReadAsStringAsync(ct);
         return html.Length > 0 ? html : throw Unexpected(Designer, "an empty page");
+    }
+
+    /// <summary>
+    /// Content's public render in a display. Content renders any key: a kind without that display gets its starter display
+    /// of the key, else the starter layout. Only a page whose root was rendered with the key asked is the format; anything
+    /// else is "no such format" (null).
+    /// </summary>
+    public async Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct)
+    {
+        if (!SiteAddress.IsPublicId(publicId)) return null;
+        var url = $"api/content/public/{Uri.EscapeDataString(publicId)}/render?display={Uri.EscapeDataString(format)}&culture={Uri.EscapeDataString(culture)}";
+        using var response = await SendAsync(Content, url, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound
+            && response.Content.Headers.ContentType?.MediaType == "application/problem+json") return null;
+        if (response.StatusCode != HttpStatusCode.OK) throw Failure(Content, response);
+        if (response.Content.Headers.ContentType?.MediaType is not "text/html") throw Unexpected(Content, "something that is not an HTML page");
+        var html = await response.Content.ReadAsStringAsync(ct);
+        return FormatScript.DisplayOf(html) == format ? html : null;
     }
 
     public async Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct)

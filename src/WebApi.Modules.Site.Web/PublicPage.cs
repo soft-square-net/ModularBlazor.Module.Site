@@ -24,7 +24,8 @@ public static class PublicPage
         var request = new SiteRequest(path ?? "",
             http.Request.Query["lang"] is [{ } lang] ? lang : null,
             http.Request.Headers.AcceptLanguage.ToString(),
-            SiteBaseUrl.Of(options.CurrentValue.PublicBaseUrl, tenant.Required, http.Request));
+            SiteBaseUrl.Of(options.CurrentValue.PublicBaseUrl, tenant.Required, http.Request),
+            http.Request.Query["format"] is [{ } format] ? format : null);
         var page = await pages.GetAsync(request, ct);
         return new PublicResult(page, options.CurrentValue.BrowserCacheSeconds);
     }
@@ -42,8 +43,10 @@ public sealed class PublicResult(SiteResponse page, int browserCacheSeconds) : I
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
         if (page.ContentSecurityPolicy is { } csp) headers.ContentSecurityPolicy = csp;
         if (page.VariesByLanguage) headers.Vary = "Accept-Language";
+        if (page.NoIndex) headers["X-Robots-Tag"] = "noindex";
         headers.CacheControl = page.Caching switch
         {
+            SiteCaching.Immutable => "public, max-age=31536000, immutable",
             SiteCaching.Page when browserCacheSeconds > 0 => $"public, max-age={browserCacheSeconds}",
             SiteCaching.Page => "public, max-age=0, must-revalidate",
             SiteCaching.Revalidate => "no-cache",

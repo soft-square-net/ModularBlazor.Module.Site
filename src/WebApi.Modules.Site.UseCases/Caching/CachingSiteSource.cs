@@ -22,6 +22,11 @@ public sealed class CachingSiteSource(ISiteSource source, SiteCache cache, ICach
         CachedAsync<string?>(view == SiteView.Amp ? "amp" : "view", culture, publicId, html => html!.Length,
             token => source.GetViewAsync(publicId, culture, view, token), ct);
 
+    /// <summary>The format is part of the key (the request's key is checked before this: no line break).</summary>
+    public Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct) =>
+        CachedAsync<string?>("format", culture, $"{publicId}\n{format}", html => html!.Length,
+            token => source.GetFormatAsync(publicId, culture, format, token), ct);
+
     public Task<SiteListPage> ListPublishedAsync(int page, int pageSize, CancellationToken ct) =>
         CachedAsync("list", null, $"{page}/{pageSize}",
             list => list.Items.Sum(i => 100 + i.Addresses.Sum(a => a.Path.Length + 20)),

@@ -15,8 +15,15 @@ public static class SiteSubscriptions
     /// </summary>
     public const string Designs = "contentdesigner.design-*.v1";
 
+    /// <summary>Module.Readers' site settings, for the reader formats (<see cref="Formats.FormatSettingsHandler"/>).</summary>
+    public const string ReadersSite = Formats.FormatSettingsHandler.EventType;
+
     /// <summary>The patterns of the manifest's <c>Subscriptions</c>.</summary>
     public static IReadOnlyList<string> All { get; } =
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite];
+
+    /// <summary>The patterns <see cref="PublicationChangedHandler"/> handles.</summary>
+    public static IReadOnlyList<string> Publication { get; } =
         [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs];
 }
 
@@ -31,6 +38,12 @@ public interface ISiteState : Caching.ICacheStamps
 
     /// <summary>True when the last the site heard of the post is that it was taken down.</summary>
     Task<bool> IsGoneAsync(string publicId, CancellationToken ct);
+
+    /// <summary>The format settings Module.Readers sent; null when none arrived.</summary>
+    Task<Formats.SiteFormats?> FormatsAsync(CancellationToken ct);
+
+    /// <summary>Keeps format settings sent at <paramref name="at"/>, unless newer ones are kept. Staged, like the stamp.</summary>
+    Task<bool> SetFormatsAsync(Formats.SiteFormats formats, DateTimeOffset at, CancellationToken ct);
 }
 
 /// <summary>

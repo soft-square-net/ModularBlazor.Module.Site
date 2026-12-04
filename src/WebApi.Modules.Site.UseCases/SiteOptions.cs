@@ -38,4 +38,7 @@ public sealed class SiteOptions
 
     /// <summary>How long one call to Content or ContentDesigner may take, in seconds. Read at load.</summary>
     public int RequestTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>Reader formats (<c>Site:Formats:*</c>): the defaults of a tenant Module.Readers sent nothing for, and the beacon.</summary>
+    public Formats.FormatOptions Formats { get; set; } = new();
 }
