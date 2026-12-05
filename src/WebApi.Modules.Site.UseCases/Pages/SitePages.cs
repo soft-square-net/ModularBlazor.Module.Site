@@ -323,7 +323,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // An id, or the slug in other letters: the page at the subject's own slug.
         if (list.Subject is { } named && named.Slug != subject && SiteAddress.Segments(named.Slug) is [_])
             return Redirect(ListPath(settings, kind, language, named.Slug) + PageQuery(page));
-        if (page > 1 && list.Items.Count == 0) return NotFound(request, lang);
+        // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed).
+        if (list.Items.Count == 0 && (page > 1 || kind != SiteListKind.All)) return NotFound(request, lang);
 
         var text = SiteText.For(language);
         var homeHead = await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct);
@@ -505,15 +506,16 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // AMP is never personalized.
         var chooser = amp ? null : await ChooserAsync(post, culture, ct);
 
+        // The AMP page is /amp followed by the post's address, while the tenant's AMP is on.
+        var ampLink = !amp && settings.Amp && SiteAddress.IsSitePath(post.CanonicalPath)
+            ? urls.Absolute(language, "/" + SiteAddress.Amp + SiteAddress.Encode(post.CanonicalPath!))
+            : null;
         string html;
         string? csp = null;
         if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
-            html = settings.Amp ? designed : PageInjection.WithoutAmpLink(designed);
+            html = PageInjection.WithAmpLink(designed, ampLink);
         else
         {
-            var ampLink = !amp && settings.Amp && SiteAddress.IsSitePath(post.CanonicalPath)
-                ? urls.Absolute(language, "/" + SiteAddress.Amp + SiteAddress.Encode(post.CanonicalPath!))
-                : null;
             html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls));
             csp = amp ? DefaultTemplate.AmpCsp
                 : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
@@ -521,6 +523,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
 
         var text = SiteText.For(culture);
         var (shown, written) = await PostCrumbsAsync(post, language, canonical, urls, ct);
+        // The trail's section (Home › Section › Post) is the article's section.
+        if (shown.Count == 3) html = PageInjection.WithArticleSection(html, shown[1].Name);
         html = PageInjection.InHead(html, SiteJsonLd.Script(SiteJsonLd.BreadcrumbList(written)));
         // AMP pages allow no inline style: no visible trail or ribbon there.
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
