@@ -37,10 +37,13 @@ public sealed class SeoSiteSourceTests
         settings.TagPrefix.ShouldBe("/tags");
     }
 
-    [Fact]
-    public async Task NothingAtTheRouteMeansModuleSeoIsNotActive()
+    /// <summary>Anonymous routes: the platform's 401 is its answer for a route nothing is mapped at.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task NothingAtTheRouteMeansModuleSeoIsNotActive(HttpStatusCode status)
     {
-        _gateway.Answer(HttpStatusCode.NotFound, "", null);
+        _gateway.Answer(status, "", null);
 
         (await Source().GetSettingsAsync(Ct)).ShouldBeNull();
         (await Source().GetRedirectsAsync(Ct)).ShouldBeEmpty();
@@ -49,7 +52,7 @@ public sealed class SeoSiteSourceTests
 
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError)]
-    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
     public async Task AnyOtherAnswerIsAFailure(HttpStatusCode status)
     {
         _gateway.Answer(status, "{}");

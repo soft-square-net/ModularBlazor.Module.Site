@@ -55,6 +55,40 @@ public sealed partial class BreadcrumbAndIndexingTests
         JsonLd(page.Body).GetProperty("itemListElement").GetArrayLength().ShouldBe(2); // no section
     }
 
+    [Fact]
+    public async Task ADesignedArticleGetsItsSectionFromTheTrail()
+    {
+        Arabic();
+        _source.Lists[("ar", SiteListKind.Term, "12")] = Samples.List("ar", 1, new SiteSubject("12", "سياسة", "politics"));
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head>" +
+            "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"a \u003c b\"}</script>" +
+            "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"WebPage\"},{\"@type\":[\"Article\",\"ReportageNewsArticle\"]},{\"@type\":\"NewsArticle\",\"articleSection\":\"Own\"}]}</script>" +
+            "<script type=\"application/ld+json\">not json</script>" +
+            "</head><body>d</body></html>";
+
+        var page = await Get("ar/news/الخط-الرابع");
+
+        var scripts = LdScript().Matches(page.Body).Select(m => m.Groups[1].Value).ToList();
+        var article = JsonDocument.Parse(scripts.Single(s => s.Contains("\"headline\""))).RootElement;
+        article.GetProperty("articleSection").GetString().ShouldBe("سياسة");
+        article.GetProperty("headline").GetString().ShouldBe("a < b");
+        var graph = JsonDocument.Parse(scripts.Single(s => s.Contains("@graph"))).RootElement.GetProperty("@graph");
+        graph[0].TryGetProperty("articleSection", out _).ShouldBeFalse();
+        graph[1].GetProperty("articleSection").GetString().ShouldBe("سياسة");
+        graph[2].GetProperty("articleSection").GetString().ShouldBe("Own");
+        page.Body.ShouldContain("<script type=\"application/ld+json\">not json</script>");
+    }
+
+    [Fact]
+    public async Task WithoutASectionAnArticleIsLeftAsItWas()
+    {
+        Arabic(category: null);
+        const string ld = "<script type=\"application/ld+json\">{\"@type\": \"NewsArticle\"}</script>";
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head>" + ld + "</head><body>d</body></html>";
+
+        (await Get("ar/news/الخط-الرابع")).Body.ShouldContain(ld);
+    }
+
     [Theory]
     [InlineData("press-1-12", "12")]
     [InlineData("12", "12")]

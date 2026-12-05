@@ -11,8 +11,9 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 
 /// <summary>
 /// <see cref="ISiteSeo"/> over Module.Seo's anonymous <c>/api/seo/site/…</c>, through the gateway with the tenant in
-/// <c>X-Tenant</c> (scoped). Module.Seo's own "not found" is a problem document; a 404 without one means nothing is mapped
-/// at the route: Module.Seo is not active for the tenant.
+/// <c>X-Tenant</c> (scoped). Module.Seo's own "not found" is a problem document; a 404 without one, or a 401 (its routes
+/// are anonymous, and the platform answers an unmapped <c>/api</c> route with its authentication challenge), means nothing
+/// is mapped at the route: Module.Seo is not active for the tenant.
 /// </summary>
 public sealed class SeoSiteSource(SiteHttpClient http, ITenantContext tenant, IOptionsMonitor<SiteOptions> options) : ISiteSeo
 {
@@ -50,6 +51,7 @@ public sealed class SeoSiteSource(SiteHttpClient http, ITenantContext tenant, IO
     public async Task<SeoFile?> GetFileAsync(string path, CancellationToken ct)
     {
         using var response = await SendAsync(Root + string.Join('/', path.Split('/').Select(Uri.EscapeDataString)), ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         if (response.StatusCode == HttpStatusCode.NotFound)
             return IsProblem(response) ? new SeoFile(404, null, "", null) : null;
         if (response.StatusCode == HttpStatusCode.ServiceUnavailable) return new SeoFile(503, null, "", null);
@@ -65,7 +67,7 @@ public sealed class SeoSiteSource(SiteHttpClient http, ITenantContext tenant, IO
     private async Task<T?> ReadAsync<T>(string url, CancellationToken ct) where T : class
     {
         using var response = await SendAsync(url, ct);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized) return null;
         if (response.StatusCode != HttpStatusCode.OK) throw Failure(response);
         try
         {

@@ -22,6 +22,22 @@ public sealed class AmpTests
     }
 
     [Fact]
+    public async Task KeywordLinksToTagPagesGetTheLanguageFolder()
+    {
+        Bilingual();
+        _source.Views[("p1", SiteView.Amp)] = "<html amp><head></head><body>"
+            + "<a href=\"/tags/metro\" class=\"keyword-link\" data-concept-id=\"1\">metro</a>"
+            + "<a href=\"/tags/metro\" class=\"menu\">menu</a>"
+            + "<a href=\"https://www.wikidata.org/wiki/Q1\" class=\"keyword-link\">Cairo</a></body></html>";
+
+        var page = await Get("amp/en/news/hello");
+
+        page.Body.ShouldContain("<a href=\"/en/tags/metro\" class=\"keyword-link\" data-concept-id=\"1\">metro</a>");
+        page.Body.ShouldContain("<a href=\"/tags/metro\" class=\"menu\">menu</a>");
+        page.Body.ShouldContain("<a href=\"https://www.wikidata.org/wiki/Q1\" class=\"keyword-link\">Cairo</a>");
+    }
+
+    [Fact]
     public async Task TheLanguagesAddressServesTheAmpDesign()
     {
         Bilingual();
@@ -82,6 +98,32 @@ public sealed class AmpTests
         _seo.Settings = null;
 
         (await Get("amp/en/news/hello")).Location.ShouldBe("/en/news/hello");
+    }
+
+    [Fact]
+    public async Task ADesignedPageLinksTheLanguageFolderAmpAddress()
+    {
+        Bilingual();
+        // ContentDesigner writes the AMP address made before language folders.
+        _source.Views[("p1", SiteView.Page)] =
+            "<!doctype html><html><head><link rel=\"amphtml\" href=\"https://news.example/amp/p1/p1\"></head><body>d</body></html>";
+
+        var english = await Get("en/news/hello");
+        var arabic = await Get("ar/news/مرحبا");
+
+        english.Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/en/news/hello\">");
+        english.Body.ShouldNotContain("/amp/p1/");
+        arabic.Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/ar/news/" + Uri.EscapeDataString("مرحبا") + "\">");
+        arabic.Body.ShouldNotContain("/amp/p1/");
+    }
+
+    [Fact]
+    public async Task ADesignedPageWithoutAnAmpLinkGetsOne()
+    {
+        _source.Publish(Samples.Post(path: "/en/news/hello", language: "en"));
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head><title>t</title></head><body>d</body></html>";
+
+        (await Get("en/news/hello")).Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/en/news/hello\"><script");
     }
 
     [Fact]
