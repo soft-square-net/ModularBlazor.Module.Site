@@ -39,10 +39,6 @@ public static partial class SiteAddress
     /// <summary>The last segment of a path: the slug of a post's address.</summary>
     public static string LastSegment(string path) => path[(path.LastIndexOf('/') + 1)..];
 
-    /// <summary>The AMP address of a post in the language <paramref name="canonicalPath"/> is of, encoded.</summary>
-    public static string AmpPath(string publicId, string canonicalPath) =>
-        $"/{Amp}/{Uri.EscapeDataString(publicId)}/{Uri.EscapeDataString(LastSegment(canonicalPath))}";
-
     /// <summary><c>?lang=</c> for a link, or nothing.</summary>
     public static string Query(string? lang) => lang is null ? "" : "?lang=" + Uri.EscapeDataString(lang);
 

@@ -13,7 +13,7 @@ Paths as a reader sees them on the site's host name:
 | --- | --- |
 | `/` | 301 to the default language's home, `/{language}/`. The default is the first language of Module.Seo's profile, else `Site:DefaultCulture`. On a language's own host, that language. Never by the reader's IP or browser |
 | `/{language}/` | The **home page** of a language: Content's latest posts in the site's template |
-| `/{language}/{term-slug}` | A **section page**: the posts of a term. A term asked by its id gets a 301 to its slug |
+| `/{language}/{term-slug}` | A **section page**: the posts of a term. A term asked by its id gets a 301 to its slug. A section or tag with no posts is a 404 |
 | `/{language}/tags/{slug}` | A **tag page**: the posts about a concept. The prefix is Module.Seo's `tagPrefix` (`/tags` without Seo) |
 | `/{language}/{prefix}/{slug}` | The published post at that address. The prefix may hold slashes. Matching is exact, case included. 301 when the address moved, 410 when the post was taken down, 404 otherwise |
 | `/amp/{language}/{prefix}/{slug}` | The post's AMP page when Seo's `amp` is on; otherwise 301 to the post. The old `/amp/{publicId}/{slug}` gets a 301 to the post (or its AMP page) |
@@ -36,7 +36,8 @@ per page).
   when it fails, the site writes `{name} – Page N – {site name}`.
 - **Every page of a list is its own canonical**, with the page number in its title and `rel="prev"`/`rel="next"` links.
 - **Breadcrumbs** on list pages and on every post page, designed or default: shown (a `nav` after `<body>`) and as
-  `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post.
+  `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post. The section is also
+  written as `articleSection` into each article of a designed page's JSON-LD that has none.
 - **JSON-LD**: `WebSite` and the publisher (`NewsMediaOrganization`) and an `ItemList` on the home page;
   `CollectionPage` with its `ItemList` on section and tag pages, `about` the concept on a tag page (with its type and
   `sameAs`).
@@ -59,7 +60,8 @@ works on its own settings.
   other host goes to the primary host. Crawl files are served on each of the site's hosts. Nothing moves while Seo
   names no primary host.
 - **AMP off** (Seo's `amp`, and always without Seo): `/amp/…` gets a 301 to the page, and pages have no `amphtml`
-  link, designed pages included.
+  link, designed pages included. **AMP on**: every post page links `/amp/{language}/…`; a designed page's own
+  `amphtml` link (ContentDesigner may still write `/amp/{publicId}/{slug}`) is replaced.
 - **Indexable off** (the environment's `IEnvironmentIndexing`, or Seo's `indexable`): every answer has
   `X-Robots-Tag: noindex`, pages a robots `noindex` meta and a "staging" ribbon (not AMP pages), and robots.txt is
   `Disallow: /`.

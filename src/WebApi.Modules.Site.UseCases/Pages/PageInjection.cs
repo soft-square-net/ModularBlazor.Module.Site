@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -29,6 +30,58 @@ public static partial class PageInjection
 
     /// <summary>The page without its <c>&lt;link rel="amphtml"&gt;</c>.</summary>
     public static string WithoutAmpLink(string html) => AmpLink().Replace(html, "");
+
+    /// <summary>
+    /// The page with the site's own <c>amphtml</c> link (<paramref name="href"/>, absolute) in place of any it had: a
+    /// designed page may carry an older AMP address. None (<paramref name="href"/> null) takes the link out.
+    /// </summary>
+    public static string WithAmpLink(string html, string? href)
+    {
+        html = WithoutAmpLink(html);
+        return href is null ? html : InHead(html, "<link rel=\"amphtml\" href=\"" + Encode(href) + "\">");
+    }
+
+    /// <summary>
+    /// The page with <c>articleSection</c> on each article of its JSON-LD (<c>NewsArticle</c>, <c>Article</c> and the
+    /// other <c>…Article</c> types, alone or in an <c>@graph</c>) that has none. Scripts that do not parse, or hold no
+    /// such article, are left exactly as they were.
+    /// </summary>
+    public static string WithArticleSection(string html, string? section)
+    {
+        if (string.IsNullOrWhiteSpace(section)) return html;
+        return LdScript().Replace(html, match =>
+        {
+            JsonNode? ld;
+            try { ld = JsonNode.Parse(match.Groups[1].Value); }
+            catch (System.Text.Json.JsonException) { return match.Value; }
+            return ld is not null && AddSection(ld, section.Trim()) ? SiteJsonLd.Script(ld) : match.Value;
+        });
+    }
+
+    private static bool AddSection(JsonNode? node, string section)
+    {
+        switch (node)
+        {
+            case JsonArray array:
+                var any = false;
+                foreach (var item in array) any |= AddSection(item, section);
+                return any;
+            case JsonObject obj:
+                if (obj["@graph"] is JsonArray graph) return AddSection(graph, section);
+                if (!IsArticle(obj["@type"]) || obj.ContainsKey("articleSection")) return false;
+                obj["articleSection"] = section;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsArticle(JsonNode? type) => type switch
+    {
+        JsonValue value when value.TryGetValue<string>(out var name) => name.EndsWith("Article", StringComparison.Ordinal),
+        JsonArray names => names.Any(IsArticle),
+        _ => false
+    };
 
     /// <summary>The trail as a navigation (each step a link but the last, the current page), in the page's language.</summary>
     public static string Breadcrumbs(IReadOnlyList<Crumb> crumbs, SiteText text)
@@ -61,6 +114,10 @@ public static partial class PageInjection
 
     [GeneratedRegex(@"<body\b[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Body();
+
+    [GeneratedRegex(@"<script\b[^>]*\btype\s*=\s*[""']application/ld\+json[""'][^>]*>(.*?)</script>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LdScript();
 
     [GeneratedRegex(@"<link\b[^>]*\brel\s*=\s*[""']?amphtml[""']?[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AmpLink();

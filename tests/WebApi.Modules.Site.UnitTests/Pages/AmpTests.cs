@@ -85,6 +85,32 @@ public sealed class AmpTests
     }
 
     [Fact]
+    public async Task ADesignedPageLinksTheLanguageFolderAmpAddress()
+    {
+        Bilingual();
+        // ContentDesigner writes the AMP address made before language folders.
+        _source.Views[("p1", SiteView.Page)] =
+            "<!doctype html><html><head><link rel=\"amphtml\" href=\"https://news.example/amp/p1/p1\"></head><body>d</body></html>";
+
+        var english = await Get("en/news/hello");
+        var arabic = await Get("ar/news/مرحبا");
+
+        english.Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/en/news/hello\">");
+        english.Body.ShouldNotContain("/amp/p1/");
+        arabic.Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/ar/news/" + Uri.EscapeDataString("مرحبا") + "\">");
+        arabic.Body.ShouldNotContain("/amp/p1/");
+    }
+
+    [Fact]
+    public async Task ADesignedPageWithoutAnAmpLinkGetsOne()
+    {
+        _source.Publish(Samples.Post(path: "/en/news/hello", language: "en"));
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head><title>t</title></head><body>d</body></html>";
+
+        (await Get("en/news/hello")).Body.ShouldContain("<link rel=\"amphtml\" href=\"https://news.example/amp/en/news/hello\"><script");
+    }
+
+    [Fact]
     public async Task AmpOffTakesTheAmphtmlLinkOutOfADesignedPage()
     {
         _seo.Settings = Samples.SeoSettings(amp: false);

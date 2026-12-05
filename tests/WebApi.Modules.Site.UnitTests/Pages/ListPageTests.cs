@@ -187,6 +187,25 @@ public sealed partial class ListPageTests
     }
 
     [Fact]
+    public async Task ASectionOrTagWithNoPostsIsNotFound()
+    {
+        _source.Lists[("en", SiteListKind.Term, "basketball")] = Samples.List("en", 0, new SiteSubject("13", "Basketball", "basketball"));
+        _source.Lists[("en", SiteListKind.Concept, "nobody")] = Samples.List("en", 0, new SiteSubject("kw-1", "Nobody", "nobody"));
+        _source.Lists[("de", SiteListKind.All, null)] = Samples.List("en", 0);
+
+        (await Get("en/basketball")).Status.ShouldBe(404);
+        (await Get("en/tags/nobody")).Status.ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task AHomePageWithNoPostsYetIsStillAPage()
+    {
+        _source.Lists[("en", SiteListKind.All, null)] = Samples.List("en", 0);
+
+        (await Get("en/")).Status.ShouldBe(200);
+    }
+
+    [Fact]
     public async Task ALanguageTheSiteDoesNotHaveIsNotAFolder()
     {
         (await Get("de/")).Status.ShouldBe(404);

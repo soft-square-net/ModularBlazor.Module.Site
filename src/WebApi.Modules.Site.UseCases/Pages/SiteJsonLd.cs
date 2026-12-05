@@ -105,7 +105,7 @@ public static class SiteJsonLd
     /// A <c>&lt;script type="application/ld+json"&gt;</c>, safe in a page: <c>&lt;</c>, <c>&gt;</c> and <c>&amp;</c> are
     /// escaped (JSON has them only inside strings), so no value can end the script.
     /// </summary>
-    public static string Script(JsonObject ld) =>
+    public static string Script(JsonNode ld) =>
         "<script type=\"application/ld+json\">" + ld.ToJsonString(Write).Replace("<", "\\u003c", StringComparison.Ordinal)
             .Replace(">", "\\u003e", StringComparison.Ordinal).Replace("&", "\\u0026", StringComparison.Ordinal) + "</script>";
 
