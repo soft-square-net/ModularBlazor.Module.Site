@@ -74,8 +74,13 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// indexed, every answer is <c>noindex</c> and pages show a "staging" ribbon.
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
-    IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo)
+    IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
+    IAppLinkFiles? appLinks = null)
 {
+    /// <summary>The app-link files, answered by the Readers service; never redirected (Android and Apple refuse a redirect).</summary>
+    public static readonly IReadOnlySet<string> AppLinkPaths =
+        new HashSet<string>(StringComparer.Ordinal) { ".well-known/assetlinks.json", ".well-known/apple-app-site-association" };
+
     /// <summary>The highest <c>?page=</c> a list page answers.</summary>
     public const int MaxPage = 10_000;
 
@@ -89,6 +94,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         {
             if (request.Path == FormatScript.File)
                 return new SiteResponse(200, FormatScript.ContentType, FormatScript.Text, SiteCaching.Immutable);
+            if (AppLinkPaths.Contains(request.Path)) return await AppLinkAsync(request, ct);
             var settings = _settings = await seo.SettingsAsync(ct);
             var response = await AnswerAsync(request, lang, settings, ct);
             return settings.Indexable || response.NoIndex ? response : response with { NoIndex = true };
@@ -611,6 +617,21 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
 
     private static SiteResponse Redirect(string location) =>
         new(301, null, "", SiteCaching.Revalidate, Location: location);
+
+    /// <summary>Before any host or language redirect: the file belongs to the exact host it was asked on.</summary>
+    private async Task<SiteResponse> AppLinkAsync(SiteRequest request, CancellationToken ct)
+    {
+        var missing = new SiteResponse(404, "application/json", "{}", SiteCaching.Revalidate);
+        if (appLinks is null || request.Host is not { Length: > 0 } host) return missing;
+        var file = await appLinks.GetAsync(WithoutPort(host), request.Path[".well-known/".Length..], ct);
+        return file switch
+        {
+            null or { Status: 404 } => missing,
+            { Status: 200 } => new SiteResponse(200, file.ContentType ?? "application/json", file.Body, SiteCaching.Page,
+                CacheControl: file.CacheControl),
+            _ => throw new SiteSourceException($"The Readers service answered {file.Status} for /{request.Path}.")
+        };
+    }
 
     private SiteResponse NotFound(SiteRequest request, string? lang)
     {

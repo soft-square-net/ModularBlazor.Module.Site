@@ -199,7 +199,7 @@ public static class Samples
     /// Without options, the cache is off, so every answer is read.
     /// </summary>
     public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
-        FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null)
+        FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -209,7 +209,7 @@ public static class Samples
         var reader = new SiteSeoReader(seo ?? new FakeSeo(), cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance),
             state, new TestTenant(), monitor, services, new SeoMemory(), clock, NullLogger<SiteSeoReader>.Instance);
         return new(source, state, new DefaultTemplate(new RichTextSanitizer()), monitor, NullLogger<SitePages>.Instance,
-            formats ?? FixedFormats.Off, reader);
+            formats ?? FixedFormats.Off, reader, appLinks);
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>

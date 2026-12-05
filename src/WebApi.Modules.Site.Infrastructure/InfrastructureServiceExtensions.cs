@@ -33,6 +33,8 @@ public static class InfrastructureServiceExtensions
             ActivatorUtilities.CreateInstance<CachingSiteSource>(sp, sp.GetRequiredService<ContentSiteSource>()));
         // Module.Seo's public answers, behind the cache (SiteSeoReader).
         services.AddScoped<ISiteSeo, SeoSiteSource>();
+        // The app-link files, from the Readers service (Site:ReadersApiUrl).
+        services.AddScoped<IAppLinkFiles, ReadersAppLinkFiles>();
         services.AddSingleton<SeoMemory>();
         services.AddScoped<SiteSeoReader>();
         return services;

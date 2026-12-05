@@ -189,6 +189,7 @@ Set them on the Host Modules page.
 | --- | --- | --- |
 | `Site:ApiBaseUrl` | empty | The gateway's address, for Content and ContentDesigner. **Required**: pages answer 503 until it is set. It must not be a site host name |
 | `Site:PublicBaseUrl` | empty | The site's absolute address for the sitemap and robots.txt; `{tenant}` is replaced. Empty: the request's host when it is one of the tenant's hosts, else the tenant's first host |
+| `Site:ReadersApiUrl` | empty | The Readers service's address. When set, the site's hosts answer `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` from it, with the host in `X-Readers-Site` and no redirect, so the site's links open in its apps (Readers' `Readers:Apps:{tenant}`). Empty: both answer 404 |
 | `Site:DefaultCulture` | `en` | The default language without Module.Seo; also the language of error pages when the browser names none |
 | `Site:Languages` | `en,ar` | The site's languages (folders) without Module.Seo |
 | `Site:ListDisplay` | `card` | The display Content renders list items in |
