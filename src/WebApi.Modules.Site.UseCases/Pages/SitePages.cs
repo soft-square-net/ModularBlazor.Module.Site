@@ -137,7 +137,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (segments.Length < 2) return NotFound(request, lang);
         if (trailing) return Redirect(SiteAddress.Encode("/" + path) + (request.Query is { Length: > 0 } q ? "?" + q : ""));
         return request.Format is not null
-            ? await VariantAsync(request, lang, "/" + path, ct)
+            ? await VariantAsync(request, lang, settings, urls, "/" + path, ct)
             : await PostAsync(request, lang, settings, urls, "/" + path, ct);
     }
 
@@ -412,10 +412,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
 
     /// <summary>
     /// A post's page in one of the site's formats, for the page's script to swap in: the post's own address with
-    /// <c>?format=</c>. Not indexed; its canonical link (Content's) is the post's address. Standard (<c>full</c>) is the
-    /// post's own page: a redirect there. A key the site does not allow, or a display the post's kind does not have, is 404.
+    /// <c>?format=</c>. Not indexed, and its canonical link is the post's page (whatever the render carried: one robots meta,
+    /// one canonical). Standard (<c>full</c>) is the post's own page: a redirect there. A key the site does not allow, or a
+    /// display the post's kind does not have, is 404.
     /// </summary>
-    private async Task<SiteResponse> VariantAsync(SiteRequest request, string? lang, string path, CancellationToken ct)
+    private async Task<SiteResponse> VariantAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string path,
+        CancellationToken ct)
     {
         var key = request.Format!;
         if (!SiteFormats.IsKey(key)) return NotFound(request, lang);
@@ -433,9 +435,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 if (post is null) return NotFound(request, lang);
                 var culture = CultureOf(post);
-                return await source.GetFormatAsync(post.PublicId, culture, key, ct) is { } html
-                    ? new SiteResponse(200, SiteResponse.Html, FormatScript.NoIndex(html), SiteCaching.Page, NoIndex: true)
-                    : NotFound(request, lang);
+                if (await source.GetFormatAsync(post.PublicId, culture, key, ct) is not { } html) return NotFound(request, lang);
+                var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
+                var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
+                var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
+                return new SiteResponse(200, SiteResponse.Html, FormatScript.Variant(html, canonical), SiteCaching.Page, NoIndex: true);
             default:
                 return NotFound(request, lang);
         }
