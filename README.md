@@ -124,7 +124,7 @@ Readers; without one, `Site:Formats:*` apply.
 | `off` | No script. Every reader gets the post's page |
 | `contextual` (default) | Chooses from the device class (viewport width), the language and the post's features baked into the page (kind, words, images, galleries, videos, audio). Nothing is stored in the browser, nothing is sent, nothing is asked |
 | `personalized` | Asks first, in Arabic or English (a bar at the bottom). Until the reader answers, the post's page stays. "No": contextual. "Yes": also a profile in `localStorage` (per format: views and completions; reading depth), and the tenant's exploration share of views shows another allowed format. A "Reading preferences" button at the end of the page opens the choice again, with "Clear my preferences" |
-| `measure` | As personalized; a consented browser also sends one beacon a view to Readers (`Site:Formats:BeaconUrl`): `{ publicId, format, device, depthBucket, completed }`, no id. Without consent nothing is sent |
+| `measure` | As personalized; a consented browser also sends one beacon a view to Readers (`Site:Formats:BeaconUrl`): `{ publicId, format, device, depthBucket, completed }`, no id. Without consent nothing is sent. The browser keeps what was agreed to: a reader who said "Yes" while the question did not name the counts (the site was `personalized`, or had no `BeaconUrl`) is asked about the counts alone, and nothing is sent until the answer. "No" to that keeps the local profile and sends nothing |
 
 On the default template the page's Content-Security-Policy then also allows the module's own script, the variants'
 stylesheets, fonts, images and media, and (measure only) the beacon's origin. Designed pages carry no policy of the site.
