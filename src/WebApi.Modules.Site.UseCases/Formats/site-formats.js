@@ -2,7 +2,10 @@
    own (Standard) page; this may swap in another allowed format from /{post path}?format={key}. Settings and post
    features come from <script type="application/json" id="site-formats">. Modes: contextual (device, language, post;
    nothing stored or sent), personalized (asks; with consent a profile in localStorage), measure (also one anonymous
-   beacon a view, with consent). */
+   beacon a view, with consent).
+   The profile keeps what the reader agreed to: c ("y" or "n": the local profile) and m (1 or 0: the anonymous counts,
+   absent when never asked). A reader who agreed before the site measured is asked about the counts alone, and nothing
+   is sent until the answer. */
 (function () {
   "use strict";
   var d = document, w = window, c;
@@ -16,8 +19,10 @@
   var ar = /^ar\b/i.test(c.culture || ""), measure = c.mode === "measure" && !!c.beacon;
   var T = ar
     ? { q: "هل نختار لك طريقة عرض المقالات بحسب ما تقرؤه؟ تبقى تفضيلاتك في متصفحك" + (measure ? "، ونرسل إحصاءات مجهولة الهوية." : "."),
+        m: "هل نرسل أيضًا إحصاءات مجهولة الهوية عن طرق العرض؟",
         y: "موافق", n: "لا، شكرًا", r: "امسح تفضيلاتي", p: "تفضيلات القراءة" }
     : { q: "May we lay out articles to suit how you read? Your preferences stay in your browser" + (measure ? "; we send anonymous counts." : "."),
+        m: "May we also send anonymous layout counts?",
         y: "Yes", n: "No thanks", r: "Clear my preferences", p: "Reading preferences" };
   var width = w.innerWidth || d.documentElement.clientWidth || 1024;
   var device = width < 768 ? "mobile" : width < 1024 ? "tablet" : "desktop";
@@ -59,28 +64,42 @@
       d.documentElement.setAttribute("data-format", k);
       format = k; depth = 0;
       footer();
+      askMore(); /* the new body has no bar */
     }).catch(function () { /* the post's own page stays */ });
   }
 
   function el(tag, text, css) { var e = d.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
   var btn = "margin:4px;padding:6px 14px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;cursor:pointer";
 
-  function banner() {
+  /* Agreed to the local profile before the site measured: the counts were never asked about. */
+  function askMore() { if (measure && agreed && st.m == null) banner(true); }
+
+  /* more: asks about the counts alone, so "No" keeps the local profile. */
+  function banner(more) {
     var old = d.getElementById(K + "-ask"); if (old) old.remove();
     var b = el("div", "", "position:fixed;inset-inline:0;inset-block-end:0;z-index:2147483000;padding:12px 16px;background:#1b1b1b;color:#fff;font:15px/1.5 system-ui,Tahoma,sans-serif;text-align:start");
     b.id = K + "-ask"; b.setAttribute("role", "dialog"); b.setAttribute("dir", ar ? "rtl" : "ltr"); b.setAttribute("lang", ar ? "ar" : "en");
-    b.appendChild(el("p", T.q, "margin:0 0 6px"));
+    b.appendChild(el("p", more ? T.m : T.q, "margin:0 0 6px"));
     function act(label, fn) { var a = el("button", label, btn); a.type = "button"; a.onclick = function () { fn(); b.remove(); }; b.appendChild(a); }
-    act(T.y, function () { st = { c: "y", p: st.p || {}, n: st.n || 0, dp: st.dp || 0 }; save(st); agreed = true; var k = choose(); if (k !== format && k !== "full") swap(k); });
-    act(T.n, function () { st = { c: "n" }; save(st); agreed = false; });
-    if (st.c) act(T.r, function () { try { ls.removeItem(K); } catch (e) { /* ignore */ } st = {}; agreed = false; });
+    act(T.y, function () {
+      if (more) { st.m = 1; return save(st); }
+      st = { c: "y", p: st.p || {}, n: st.n || 0, dp: st.dp || 0 };
+      if (measure) st.m = 1; /* the question named the counts */
+      save(st); agreed = true;
+      var k = choose(); if (k !== format && k !== "full") swap(k);
+    });
+    act(T.n, function () {
+      if (more) { st.m = 0; return save(st); }
+      st = { c: "n" }; save(st); agreed = false;
+    });
+    if (st.c && !more) act(T.r, function () { try { ls.removeItem(K); } catch (e) { /* ignore */ } st = {}; agreed = false; });
     d.body.appendChild(b);
   }
 
   function footer() {
     if (!personal || d.getElementById(K + "-link")) return;
     var a = el("button", T.p, btn + ";display:block;margin:16px auto;font-size:14px;opacity:.8");
-    a.type = "button"; a.id = K + "-link"; a.setAttribute("dir", ar ? "rtl" : "ltr"); a.onclick = banner;
+    a.type = "button"; a.id = K + "-link"; a.setAttribute("dir", ar ? "rtl" : "ltr"); a.onclick = function () { banner(); };
     d.body.appendChild(a);
   }
 
@@ -98,7 +117,7 @@
     e.v++; if (done) e.c++;
     st.n = (st.n || 0) + 1; st.dp = (st.dp || 0) + depth;
     save(st);
-    if (measure && navigator.sendBeacon)
+    if (measure && st.m === 1 && navigator.sendBeacon)
       navigator.sendBeacon(c.beacon, JSON.stringify({ publicId: c.publicId, format: format, device: device, depthBucket: bucket, completed: done }));
   }
 
@@ -107,6 +126,7 @@
     w.addEventListener("scroll", track, { passive: true });
     w.addEventListener("pagehide", leave);
     if (personal && !st.c) { banner(); return; } /* until asked: the post's own page */
+    askMore();
     var k = choose();
     if (k !== "full") swap(k);
   }

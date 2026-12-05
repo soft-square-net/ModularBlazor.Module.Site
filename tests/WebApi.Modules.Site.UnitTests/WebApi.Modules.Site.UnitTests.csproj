@@ -3,6 +3,11 @@
   <!-- Unit tests of UseCases: the pages, the default template and its sanitizer, the sitemap and the cache, over a
        fake source. No database, no host. -->
 
+  <!-- Runs the reader-side chooser script (site-formats.js) against a small fake page. -->
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
+  </ItemGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
