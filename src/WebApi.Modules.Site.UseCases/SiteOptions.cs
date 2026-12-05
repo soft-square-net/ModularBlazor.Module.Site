@@ -51,6 +51,13 @@ public sealed class SiteOptions
     /// </summary>
     public string PublicBaseUrl { get; set; } = "";
 
+    /// <summary>
+    /// The Readers service's address, e.g. <c>https://api.readers.example</c>. When set, the site's hosts answer
+    /// <c>/.well-known/assetlinks.json</c> and <c>/.well-known/apple-app-site-association</c> from it (its
+    /// <c>Readers:Apps:{tenant}</c>), so the site's links open in its apps. Empty (the default): both answer 404.
+    /// </summary>
+    public string ReadersApiUrl { get; set; } = "";
+
     /// <summary>How long one call to Content or ContentDesigner may take, in seconds. Read at load.</summary>
     public int RequestTimeoutSeconds { get; set; } = 10;
 
