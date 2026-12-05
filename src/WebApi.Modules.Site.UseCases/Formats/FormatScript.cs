@@ -52,12 +52,22 @@ public static partial class FormatScript
         + "; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' https:; font-src 'self' data:"
         + "; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-    /// <summary>The document as served: the <c>noindex</c> meta of a variant before <c>&lt;/head&gt;</c>.</summary>
-    public static string NoIndex(string html)
+    /// <summary>
+    /// A variant as served: whatever robots metas and canonical links the render carried taken out, then one
+    /// <c>noindex</c> meta and the post's page as its canonical link, before <c>&lt;/head&gt;</c>.
+    /// </summary>
+    public static string Variant(string html, string canonical)
     {
         var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-        return head < 0 ? html : html.Insert(head, "<meta name=\"robots\" content=\"noindex\">");
+        if (head < 0) return html;
+        var inHead = RobotsOrCanonical().Replace(html[..head], "");
+        return inHead + "<meta name=\"robots\" content=\"noindex\"><link rel=\"canonical\" href=\""
+               + System.Net.WebUtility.HtmlEncode(canonical) + "\">" + html[head..];
     }
+
+    [GeneratedRegex(@"<meta\b[^>]*\bname\s*=\s*[""']?robots[""']?[^>]*>|<link\b[^>]*\brel\s*=\s*[""']?canonical[""']?[^>]*>",
+        RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex RobotsOrCanonical();
 
     /// <summary>The display a DynamicFields page was rendered with: its root's <c>data-df-display</c>.</summary>
     public static string? DisplayOf(string html) => Display().Match(html) is { Success: true } m ? m.Groups[1].Value : null;

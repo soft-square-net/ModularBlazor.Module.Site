@@ -113,7 +113,9 @@ public sealed class PublicRouteTests : IAsyncLifetime
         skim.StatusCode.ShouldBe(HttpStatusCode.OK);
         skim.Headers.GetValues("X-Robots-Tag").ShouldBe(["noindex"]);
         var html = await skim.Content.ReadAsStringAsync(Ct);
-        html.ShouldContain("<meta name=\"robots\" content=\"noindex\"></head>");
+        html.ShouldContain("<meta name=\"robots\" content=\"noindex\"><link rel=\"canonical\" href=\"");
+        html.ShouldContain(path + "\"></head>");
+        html.Split("rel=\"canonical\"").Length.ShouldBe(2);
         html.ShouldContain("data-df-display=\"full-skim\"");
         html.ShouldNotContain("site-formats");
         _gateway.Paths.ShouldContain("/api/content/public/p1/render?display=full-skim&culture=ar");

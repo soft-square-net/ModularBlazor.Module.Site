@@ -104,13 +104,16 @@ public sealed class FormatPageTests
     public async Task A_variant_is_the_format_rendered_and_not_indexed()
     {
         _source.Publish(Samples.Post(language: "ar"));
-        _source.Formats[("p1", "full-skim")] = "<!doctype html><html><head><title>s</title></head><body>skim</body></html>";
+        // The render's own robots meta and canonical link give way to the site's: one of each, the canonical the post's page.
+        _source.Formats[("p1", "full-skim")] = "<!doctype html><html><head><title>s</title><META name='robots' content='noindex'>"
+            + "<link rel=\"canonical\" href=\"https://elsewhere.example/x?format=full-skim\"></head><body>skim</body></html>";
 
         var variant = await Get("news/a-headline", "full-skim");
 
         variant.Status.ShouldBe(200);
         variant.NoIndex.ShouldBeTrue();
-        variant.Body.ShouldBe("<!doctype html><html><head><title>s</title><meta name=\"robots\" content=\"noindex\"></head><body>skim</body></html>");
+        variant.Body.ShouldBe("<!doctype html><html><head><title>s</title><meta name=\"robots\" content=\"noindex\">"
+            + "<link rel=\"canonical\" href=\"https://news.example/news/a-headline\"></head><body>skim</body></html>");
         _source.Calls.ShouldContain("format p1 ar full-skim");
 
         (await Get("news/a-headline", "full-visual")).Status.ShouldBe(404); // the kind has no such display
