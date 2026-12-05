@@ -89,7 +89,9 @@ public sealed class ContentSiteSourceTests
 
         await Should.ThrowAsync<SiteSourceException>(() => Source().ResolveAsync("/news/x", null, Ct));
         await Should.ThrowAsync<SiteSourceException>(() => Source().GetPostAsync("p1", null, Ct));
-        await Should.ThrowAsync<SiteSourceException>(() => Source().GetViewAsync("p1", "en", SiteView.Page, Ct));
+        // The renderer's route is anonymous: a 401 is the platform's answer when nothing is mapped there (no ContentDesigner).
+        if (status == HttpStatusCode.Unauthorized) (await Source().GetViewAsync("p1", "en", SiteView.Page, Ct)).ShouldBeNull();
+        else await Should.ThrowAsync<SiteSourceException>(() => Source().GetViewAsync("p1", "en", SiteView.Page, Ct));
         await Should.ThrowAsync<SiteSourceException>(() => Source().ListPublishedAsync(1, 500, Ct));
     }
 

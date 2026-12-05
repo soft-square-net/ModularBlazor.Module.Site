@@ -22,6 +22,22 @@ public sealed class AmpTests
     }
 
     [Fact]
+    public async Task KeywordLinksToTagPagesGetTheLanguageFolder()
+    {
+        Bilingual();
+        _source.Views[("p1", SiteView.Amp)] = "<html amp><head></head><body>"
+            + "<a href=\"/tags/metro\" class=\"keyword-link\" data-concept-id=\"1\">metro</a>"
+            + "<a href=\"/tags/metro\" class=\"menu\">menu</a>"
+            + "<a href=\"https://www.wikidata.org/wiki/Q1\" class=\"keyword-link\">Cairo</a></body></html>";
+
+        var page = await Get("amp/en/news/hello");
+
+        page.Body.ShouldContain("<a href=\"/en/tags/metro\" class=\"keyword-link\" data-concept-id=\"1\">metro</a>");
+        page.Body.ShouldContain("<a href=\"/tags/metro\" class=\"menu\">menu</a>");
+        page.Body.ShouldContain("<a href=\"https://www.wikidata.org/wiki/Q1\" class=\"keyword-link\">Cairo</a>");
+    }
+
+    [Fact]
     public async Task TheLanguagesAddressServesTheAmpDesign()
     {
         Bilingual();

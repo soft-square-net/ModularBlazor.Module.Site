@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -39,6 +40,16 @@ public static class PublicPage
     }
 }
 
+/// <summary>The language an HTML page says it is in (<c>&lt;html lang&gt;</c>).</summary>
+public static partial class PageLanguage
+{
+    public static string? Of(string html) => Root().Match(html) is { Success: true } m ? m.Groups[1].Value : null;
+
+    [GeneratedRegex(@"<html\b[^>]*\slang\s*=\s*""([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)""", RegexOptions.IgnoreCase,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Root();
+}
+
 /// <summary>A <see cref="SiteResponse"/> as HTTP: its status, caching and security headers, and an ETag for a page.</summary>
 public sealed class PublicResult(SiteResponse page, int browserCacheSeconds) : IResult
 {
@@ -52,6 +63,9 @@ public sealed class PublicResult(SiteResponse page, int browserCacheSeconds) : I
         if (page.ContentSecurityPolicy is { } csp) headers.ContentSecurityPolicy = csp;
         if (page.VariesByLanguage) headers.Vary = "Accept-Language";
         if (page.NoIndex) headers["X-Robots-Tag"] = "noindex";
+        // The platform names the request's culture here, which is not the page's language: only a page names one, its own.
+        headers.Remove("Content-Language");
+        if (page.ContentType == SiteResponse.Html && PageLanguage.Of(page.Body) is { } language) headers.ContentLanguage = language;
         headers.CacheControl = page.CacheControl ?? page.Caching switch
         {
             SiteCaching.Immutable => "public, max-age=31536000, immutable",

@@ -446,6 +446,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
                 var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
                 var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
+                html = PageInjection.LocalizeKeywordLinks(html, settings.TagPrefix, settings.LanguageOf(language));
                 return new SiteResponse(200, SiteResponse.Html, FormatScript.Variant(html, canonical), SiteCaching.Page, NoIndex: true);
             default:
                 return NotFound(request, lang);
@@ -521,6 +522,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
         }
 
+        html = PageInjection.LocalizeKeywordLinks(html, settings.TagPrefix, settings.LanguageOf(language));
         var text = SiteText.For(culture);
         var (shown, written) = await PostCrumbsAsync(post, language, canonical, urls, ct);
         // The trail's section (Home › Section › Post) is the article's section.

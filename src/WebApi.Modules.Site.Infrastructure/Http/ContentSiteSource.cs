@@ -124,8 +124,9 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         if (!SiteAddress.IsPublicId(publicId)) return null;
         var url = $"api/contentdesigner/render/{Uri.EscapeDataString(publicId)}{(view == SiteView.Amp ? "/amp" : "")}?culture={Uri.EscapeDataString(culture)}";
         using var response = await SendAsync(Designer, url, ct);
-        // No published design for the post, or no ContentDesigner at all (nothing is mapped at the route).
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        // No published design for the post, or no ContentDesigner at all (nothing is mapped at the route: a 404, or the
+        // platform's 401 for an unmapped /api route; ContentDesigner's render itself is anonymous).
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized) return null;
         if (response.StatusCode != HttpStatusCode.OK) throw Failure(Designer, response);
         if (response.Content.Headers.ContentType?.MediaType is not "text/html") throw Unexpected(Designer, "something that is not an HTML page");
         var html = await response.Content.ReadAsStringAsync(ct);

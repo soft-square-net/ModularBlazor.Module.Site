@@ -135,6 +135,16 @@ public sealed class PublicRouteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task APageNamesItsOwnLanguageAndOtherAnswersNone()
+    {
+        var page = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"));
+        page.Content.Headers.ContentLanguage.ShouldBe(["ar"]);
+
+        var script = await Get(FormatScript.Url);
+        script.Content.Headers.ContentLanguage.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task TheChoosersScriptIsKeptForAYear()
     {
         var script = await Get(FormatScript.Url);

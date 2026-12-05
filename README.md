@@ -51,8 +51,13 @@ shapes mirror DynamicFields.Rendering's `SiteJsonLd` until a release of that pac
 ### Module.Seo
 
 The module reads Module.Seo's anonymous site API (`/api/seo/site/settings.json`, `redirects.json`, `head.json` and
-the crawl files) with `X-Tenant`, like Content. A plain 404 there means Seo is not active for the tenant, and the site
-works on its own settings.
+the crawl files) with `X-Tenant`, like Content. A plain 404 there, or a 401 (those routes are anonymous, and the
+platform answers an unmapped `/api` route with 401), means Seo is not active for the tenant, and the site works on its
+own settings. ContentDesigner's render is read the same way: either answer means there is no design.
+
+On every page it serves, the site puts the language folder in the keyword links to tag pages (`/tags/{slug}`, as
+Content renders them, becomes `/{language}/tags/{slug}`). A page's `Content-Language` is its own `<html lang>`; other
+answers have none.
 
 - **Manual redirects** from `redirects.json` (301, 302, 308 or 410), matched by path, or by path and query when the
   rule has one, before anything else. A target that is neither a site path nor an `http(s)` address is ignored.

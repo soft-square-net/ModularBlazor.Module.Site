@@ -83,6 +83,18 @@ public static partial class PageInjection
         _ => false
     };
 
+    /// <summary>
+    /// The page with its keyword links to tag pages in <paramref name="language"/>'s folder: Module.Seo's linker writes
+    /// <c>{tagPrefix}/{slug}</c>, and tag pages are at <c>/{language}{tagPrefix}/{slug}</c>. Other links stay as they are.
+    /// </summary>
+    public static string LocalizeKeywordLinks(string html, string? tagPrefix, string? language)
+    {
+        if (tagPrefix is null || language is null || !html.Contains("keyword-link", StringComparison.Ordinal)) return html;
+        var from = "href=\"" + tagPrefix + "/";
+        var to = "href=\"/" + Uri.EscapeDataString(language) + tagPrefix + "/";
+        return Anchor().Replace(html, m => KeywordClass().IsMatch(m.Value) ? m.Value.Replace(from, to, StringComparison.Ordinal) : m.Value);
+    }
+
     /// <summary>The trail as a navigation (each step a link but the last, the current page), in the page's language.</summary>
     public static string Breadcrumbs(IReadOnlyList<Crumb> crumbs, SiteText text)
     {
@@ -111,6 +123,12 @@ public static partial class PageInjection
         Encode(text.Staging) + "</div>";
 
     private static string Encode(string value) => WebUtility.HtmlEncode(value);
+
+    [GeneratedRegex(@"<a\s[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Anchor();
+
+    [GeneratedRegex(@"\sclass\s*=\s*""[^""]*(?<![\w-])keyword-link(?![\w-])[^""]*""", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex KeywordClass();
 
     [GeneratedRegex(@"<body\b[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Body();
