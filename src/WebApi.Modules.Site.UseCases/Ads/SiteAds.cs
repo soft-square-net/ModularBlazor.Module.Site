@@ -69,7 +69,8 @@ public sealed class SiteAds(IAdsSource ads, SiteCache cache, ITenantContext tena
         if (!options.CurrentValue.Ads.Enabled) return AdsAnswer.Absent;
         var tenantId = tenant.Required.Id;
         // The values come from the post (its public id, term and language), checked before this: no control characters.
-        var key = $"{query.PublicId}{Sep}{query.Section}{Sep}{query.Language}";
+        // The post's tags are part of it: the Ads Server's contextual signals come from them, and an edit changes them.
+        var key = $"{query.PublicId}{Sep}{query.Section}{Sep}{query.Language}{Sep}{string.Join(Sep, query.Tags)}";
         var now = clock.GetUtcNow();
         if (!memory.IsFailing(tenantId, now))
         {

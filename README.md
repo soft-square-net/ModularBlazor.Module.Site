@@ -144,8 +144,8 @@ stylesheets, fonts, images and media, and (measure only) the beacon's origin. De
 
 A tenant with the **Ads Server** (`ModularBlazor.Modules.Ads.Server`) gets Google Ad Manager display ads on its post
 pages (the web page, never the AMP page). For each page Site asks the Ads Server
-`GET /api/ads/public/page?post={publicId}&section={termId}&lang={language}` (anonymous, `X-Tenant`; `section` is the
-post's category term, left out without one) and, when the answer has ads, adds to the page after everything else:
+`GET /api/ads/public/page?post={publicId}&section={termId}&lang={language}&tags={tag}&tags={tag}` (anonymous, `X-Tenant`; `section` is the
+post's category term, left out without one; `tags` are the post's tags, see below) and, when the answer has ads, adds to the page after everything else:
 
 - in the head: the answer as an inert JSON block, `<script type="application/json" id="mud-ads-config">` (escaped, so no
   value can end it); Google's consent tool (`https://fundingchoicesmessages.google.com/i/pub-…?ers=1`, async) when the config's
@@ -181,6 +181,8 @@ own origin, which Site forwards to the tenant's Ads Server (`/api/ads/public/…
 reader's cookies and other headers are not, only the CDN's country header (`Site:Ads:ForwardHeaders`, which the floors depend on).
 Without an Ads Server, or with `Site:Ads:Enabled` off: 404; an Ads Server that fails: 503. The page's policy lists our Prebid
 Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
+
+The tags the Ads Server gets (for the contextual signals it gives the bidders) are the names of the tag pages the post links to with its keyword links, at most 10, each cut to 40 characters, without empty or repeated ones (and none: no `tags` at all). They are part of the page's cache key, so an edit of the post's tags is used by the next answer.
 
 ## Gateway and tenants
 

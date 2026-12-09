@@ -95,6 +95,31 @@ public static partial class PageInjection
         return Anchor().Replace(html, m => KeywordClass().IsMatch(m.Value) ? m.Value.Replace(from, to, StringComparison.Ordinal) : m.Value);
     }
 
+    /// <summary>
+    /// The names of the tags the page links to: the text of its keyword links to tag pages (<c>{tagPrefix}/{slug}</c>, with or
+    /// without the language folder), in page order. Links to other places (a concept's <c>sameAs</c>) are not tags.
+    /// </summary>
+    public static IReadOnlyList<string> KeywordTags(string html, string? tagPrefix)
+    {
+        if (tagPrefix is null || !html.Contains("keyword-link", StringComparison.Ordinal)) return [];
+        var names = new List<string>();
+        foreach (Match m in KeywordAnchor().Matches(html))
+        {
+            var open = m.Groups[1].Value;
+            if (!KeywordClass().IsMatch(open)) continue;
+            var href = Href().Match(open);
+            if (!href.Success || !IsTagLink(href.Groups[1].Value, tagPrefix)) continue;
+            var name = WebUtility.HtmlDecode(InnerTags().Replace(m.Groups[2].Value, "")).Trim();
+            if (name.Length > 0) names.Add(name);
+        }
+        return names;
+    }
+
+    /// <summary><c>{tagPrefix}/…</c>, or the same under a language folder (<c>/en{tagPrefix}/…</c>).</summary>
+    private static bool IsTagLink(string href, string tagPrefix) =>
+        href.StartsWith(tagPrefix + "/", StringComparison.Ordinal)
+        || TagFolder().Match(href) is { Success: true } m && href[m.Length..].StartsWith(tagPrefix + "/", StringComparison.Ordinal);
+
     /// <summary>The trail as a navigation (each step a link but the last, the current page), in the page's language.</summary>
     public static string Breadcrumbs(IReadOnlyList<Crumb> crumbs, SiteText text)
     {
@@ -126,6 +151,19 @@ public static partial class PageInjection
 
     [GeneratedRegex(@"<a\s[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Anchor();
+
+    [GeneratedRegex(@"<a(\s[^>]*)>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex KeywordAnchor();
+
+    [GeneratedRegex(@"\shref\s*=\s*""([^""]*)""", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Href();
+
+    /// <summary>A site path with a language folder: <c>/en/…</c>.</summary>
+    [GeneratedRegex(@"^/[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*(?=/)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TagFolder();
+
+    [GeneratedRegex(@"<[^>]*>", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex InnerTags();
 
     [GeneratedRegex(@"\sclass\s*=\s*""[^""]*(?<![\w-])keyword-link(?![\w-])[^""]*""", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex KeywordClass();
