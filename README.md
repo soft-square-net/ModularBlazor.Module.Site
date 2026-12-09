@@ -20,6 +20,7 @@ Paths as a reader sees them on the site's host name:
 | `/robots.txt`, `/sitemap*.xml`, `/.well-known/tdmrep.json`, `/llms.txt`, `/{language}/[{section}/ or tags/{slug}/]feed.xml` and `atom.xml` | **Forwarded to Module.Seo**, its body, type and `Cache-Control` kept. Without Seo: the module's own plain sitemap and robots.txt, and 404 for the rest |
 | `/{path}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
 | `/site-formats.js` | The reader-side format chooser |
+| `/newsletter`, `/newsletter/confirm`, `/newsletter/unsubscribe`, `/newsletter/ad-id` (also under `/ar/…`, `/en/…`) | The [newsletter pages](#newsletter-sign-up) of the Audience service; 404 while `Site:Audience:Enabled` is off |
 | `/ads.txt`, `/app-ads.txt` | The tenant's ads.txt, from the [Ads Server](#display-ads), on any of its hosts; 404 without it |
 
 The folder is written one way: the language in lower case, the home page with its slash and every other page without
@@ -182,6 +183,34 @@ reader's cookies and other headers are not, only the CDN's country header (`Site
 Without an Ads Server, or with `Site:Ads:Enabled` off: 404; an Ads Server that fails: 503. The page's policy lists our Prebid
 Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
 
+## Newsletter sign-up
+
+With the **Audience service** (`ModularBlazor.Module.Audience`) a tenant's site has four server-rendered pages, in Arabic or English
+(the folder, else the browser's language), never indexed, never cached, with `Referrer-Policy: no-referrer` and a Content-Security-Policy
+of their own (`default-src 'none'`, the page's one script by nonce, `connect-src 'self'`):
+
+- `/newsletter`: the sign-up form. **Two separate boxes, neither ticked**: the newsletter, and (only after the first is ticked) the use
+  of the email as an anonymous ad ID (UID2). The texts are read from the service (`GET /api/audience/public/wording`), so a reader
+  agrees to exactly what the service records; the form sends back the wording `version` it showed and the service refuses (409) an older one.
+  The answer is always "check your email", whether or not the address was known.
+- `/newsletter/confirm?token=`: the link of the confirmation mail. **A button, not the page load**, so a mail scanner that opens links
+  confirms nobody.
+- `/newsletter/unsubscribe?token=`: the footer link of every mail: unsubscribe, or only stop the ad ID.
+- `/newsletter/ad-id?token=`: stop using the email as an ad ID only. Both opt-out pages link to the UID2 operator's opt-out page
+  (`Site:Audience:Uid2OptOutUrl`) when it is set.
+
+The pages' script calls the site's own origin: `POST /_audience/subscribe` and `GET /_audience/confirm`, `POST /_audience/unsubscribe`,
+`POST /_audience/withdraw-ad-id` (the last three with `?token=`), which Site forwards to the Audience service with `X-Tenant`. Only
+those four paths; the reader's cookies and other headers are not sent, only the reader's address in `Site:Audience:ClientIpHeader`
+(the last `X-Forwarded-For` entry, else the connection's) for the service's per-client limit; set the same header name in the service's
+`Audience:ClientIpHeader` and let your front end strip it from outside requests. A sign-up is at most 2 KB (413). Nothing is cached and
+nothing is logged here: no email, no token. After a confirmation, an opt-out or a withdrawal the page fires the DOM events
+`audience:confirmed` (`{ newsletter, adId, wordingVersion }`), `audience:unsubscribed` and `audience:ad-id-withdrawn`, for the page's
+ad-ID script (the MudTail wiring of the next change) to start or clear its identifier.
+
+The feature is **off until `Site:Audience:Enabled` is `true`**, and should stay off until the consent wording (a draft in the Audience
+module) has been approved by a lawyer. Without the Audience service the sign-up page and the four calls answer 404; a service that fails: 503.
+
 ## Gateway and tenants
 
 The platform needs no route at the root. The gateway rewrites the **site's host names** to this module:
@@ -265,6 +294,10 @@ Set them on the Host Modules page.
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
 | `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
 | `Site:Ads:PluginUrl` | `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js` | MudTail's ads plugin (site edition). A path on the site (`/…`) only: the policy allows `'self'`; anything else is ignored |
+| `Site:Audience:Enabled` | `false` | Turns the [newsletter pages](#newsletter-sign-up) and their four calls on. Keep it off until the consent wording is approved |
+| `Site:Audience:ClientIpHeader` | `X-Client-IP` | The header the reader's address is sent in to the Audience service (its `Audience:ClientIpHeader` must be the same). Empty: not sent |
+| `Site:Audience:PrivacyUrl` | empty | The privacy policy linked from the form: a site path (`/privacy`) or an https address. Empty: no link |
+| `Site:Audience:Uid2OptOutUrl` | empty | The UID2 operator's opt-out page, linked from the opt-out pages (https). Empty: no link |
 | `Site:Ads:ForwardHeaders` | `CF-IPCountry`, `CloudFront-Viewer-Country`, `X-Vercel-IP-Country`, `X-Country-Code`, `X-Geo-Country` | Request headers passed on to the Ads Server with the header-bidding calls (the viewer's country); nothing else of the request is |
 
 ## Caching

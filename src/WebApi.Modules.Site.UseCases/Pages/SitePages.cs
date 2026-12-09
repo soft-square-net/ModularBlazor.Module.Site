@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
+using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -32,6 +33,9 @@ public sealed record SiteRequest(string Path, string? Lang = null, string? Accep
 
     /// <summary>The tenant's name: the site's name when Module.Seo gives none.</summary>
     public string? SiteName { get; init; }
+
+    /// <summary>The <c>?token=</c> of a newsletter page (the link of a mail), at most 512 characters.</summary>
+    public string? Token { get; init; }
 }
 
 /// <summary>How a browser or a CDN may keep an answer.</summary>
@@ -79,7 +83,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
-    IAppLinkFiles? appLinks = null, SiteAds? ads = null)
+    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -131,6 +135,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             return manual.Status == 410
                 ? Gone(request, lang)
                 : new SiteResponse(manual.Status, null, "", SiteCaching.Revalidate, Location: RedirectTable.Location(manual.To!));
+
+        // The newsletter pages, with or without a language folder (/newsletter, /ar/newsletter/confirm).
+        {
+            var folder = segments.Length > 0 ? settings.LanguageOf(segments[0]) : null;
+            if (AudiencePages.Match(folder is null ? segments : segments[1..]) is { } audiencePage)
+                return await AudienceAsync(request, lang ?? folder, settings, audiencePage, ct);
+        }
 
         if (segments.Length == 0)
             return Redirect(SiteUrls.Home(settings.LanguageOf(lang) ?? HostLanguage(request, settings) ?? settings.DefaultLanguage));
@@ -673,6 +684,31 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         return file is { Status: 200 }
             ? new SiteResponse(200, file.ContentType ?? "text/plain; charset=utf-8", file.Body, SiteCaching.Page, CacheControl: file.CacheControl)
             : NotFound(request, lang);
+    }
+
+    /// <summary>
+    /// A newsletter page. Off (<see cref="Audience.AudienceOptions.Enabled"/>) or without the Audience service: 404. The sign-up form
+    /// shows the service's own consent texts, so what a reader agrees to is what the service records; a service that fails is 503.
+    /// The pages are never cached or indexed, and have a policy of their own with a nonce.
+    /// </summary>
+    private async Task<SiteResponse> AudienceAsync(SiteRequest request, string? lang, SiteSettings settings, AudiencePage page, CancellationToken ct)
+    {
+        var o = options.CurrentValue.Audience;
+        if (!o.Enabled || audience is null) return NotFound(request, lang);
+        var culture = ErrorCulture(request, lang);
+        var language = SiteText.DirectionOf(culture) == "rtl" && culture.StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ar" : "en";
+        AudienceWording? wording = null;
+        if (page == AudiencePage.Signup)
+        {
+            wording = await audience.GetWordingAsync(language, ct);
+            if (wording is null) return NotFound(request, lang);
+        }
+        var token = AudiencePages.IsToken(request.Token) ? request.Token : null;
+        var nonce = AudiencePages.NewNonce();
+        var home = SiteUrls.Home(settings.LanguageOf(language) ?? settings.DefaultLanguage);
+        var html = AudiencePages.Render(page, language, request.SiteName ?? request.Host ?? "", home, nonce, o, wording, token);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: AudiencePages.Csp(nonce),
+            VariesByLanguage: true, NoIndex: true);
     }
 
     private SiteResponse NotFound(SiteRequest request, string? lang)

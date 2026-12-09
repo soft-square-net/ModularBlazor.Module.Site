@@ -152,6 +152,25 @@ public sealed class FakeAds : IAdsSource
     }
 }
 
+/// <summary>The Audience service as a test sets it: null <see cref="Wording"/> is "no such service".</summary>
+public sealed class FakeAudience : soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource
+{
+    public soft.square.net.WebApi.Modules.Site.UseCases.Audience.AudienceWording? Wording { get; set; } =
+        new("v-test", "en", "Send me the newsletter.", "Use my email as an anonymous ad ID.");
+    public Exception? Failure { get; set; }
+    public List<string> WordingLanguages { get; } = [];
+
+    public Task<soft.square.net.WebApi.Modules.Site.UseCases.Audience.AudienceWording?> GetWordingAsync(string language, CancellationToken ct)
+    {
+        WordingLanguages.Add(language);
+        return Failure is null ? Task.FromResult(Wording is null ? null : Wording with { Language = language }) : throw Failure;
+    }
+
+    public Task<soft.square.net.WebApi.Modules.Site.UseCases.Audience.AudienceReply?> ForwardAsync(
+        soft.square.net.WebApi.Modules.Site.UseCases.Audience.AudienceForward request, CancellationToken ct) =>
+        Task.FromResult<soft.square.net.WebApi.Modules.Site.UseCases.Audience.AudienceReply?>(null);
+}
+
 public sealed class TestTenant(string id = "acme") : ITenantContext
 {
     public TenantInfo? Tenant { get; } = new(id, "Acme News", TenantStatus.Active, ["news.example"], "", "");
@@ -236,7 +255,7 @@ public static class Samples
     /// </summary>
     public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
         FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null,
-        IAdsSource? ads = null, AdsMemory? adsMemory = null)
+        IAdsSource? ads = null, AdsMemory? adsMemory = null, soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource? audience = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -248,7 +267,7 @@ public static class Samples
         return new(source, state, new DefaultTemplate(new RichTextSanitizer()), monitor, NullLogger<SitePages>.Instance,
             formats ?? FixedFormats.Off, reader, appLinks,
             ads is null ? null : new SiteAds(ads, cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(),
-                monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance));
+                monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance), audience);
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>
