@@ -129,4 +129,17 @@ public sealed class AudiencePageTests
         _audience.Failure = new SiteSourceException("down");
         (await Get("newsletter")).Status.ShouldBe(503);
     }
+
+    [Fact]
+    public async Task TheScriptKeepsTheAdIdRecordInTheBrowserAndNeverSendsTheHashOrAnyEmailElsewhere()
+    {
+        var script = (await Get("newsletter")).Body;
+
+        script.ShouldContain("mudtail.audience.v1");          // the record MudTail's ads plugin reads
+        script.ShouldContain("crypto.subtle.digest('SHA-256'"); // the hash is made in the browser
+        script.ShouldContain("adOn?hash(email)");              // only when the separate ad-ID box was ticked
+        script.ShouldContain("activate(!!j.adId)");           // active only after the confirmation
+        script.ShouldContain("forget();say(");                 // opt-out deletes it
+        script.ShouldNotContain("emailHash");
+    }
 }

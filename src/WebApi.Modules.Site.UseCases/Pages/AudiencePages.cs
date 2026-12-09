@@ -185,6 +185,17 @@ public static partial class AudiencePages
         function say(m,bad){st.textContent=m;st.className=bad?'bad':'ok';}
         function fail(r){say(r.status===429?t.tooMany:r.status===409?t.changed:r.status===400?t.invalid:t.unavailable,true);}
         function call(method,path,body){var o={method:method,credentials:'omit',headers:{}};if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body);}return fetch('/_audience/'+path,o);}
+        // The reader's ad-ID record, first-party (MudTail's ads plugin reads it; same shape as MudTail core/audience.js): the hash of the
+        // normalised email is made here, in the browser, and only when the ad-ID box was ticked; 'active' only after the mail link is confirmed.
+        var KEY='mudtail.audience.v1',U='mudtail_uid2';
+        function store(f){try{return f(window.localStorage);}catch(e){return null;}}
+        function forget(){store(function(l){[KEY,U,U+'_exp',U+'_last'].forEach(function(k){l.removeItem(k);});});}
+        function norm(v){v=String(v||'').trim().toLowerCase();var at=v.lastIndexOf('@');if(at<1||at===v.length-1||v.indexOf('@')!==at||/\s/.test(v))return null;var l=v.slice(0,at),d=v.slice(at+1);
+          if(d==='gmail.com'||d==='googlemail.com')l=l.split('+')[0].split('.').join('');return l?l+'@'+d:null;}
+        function hash(v){var n=norm(v);if(!n||!window.crypto||!crypto.subtle)return Promise.resolve(null);
+          return crypto.subtle.digest('SHA-256',new TextEncoder().encode(n)).then(function(b){var s='';new Uint8Array(b).forEach(function(x){s+=String.fromCharCode(x);});return btoa(s);},function(){return null;});}
+        function remember(h){store(function(l){if(h)l.setItem(KEY,JSON.stringify({state:'pending',hash:h,wording:root.dataset.version||'',at:Date.now()}));else forget();});}
+        function activate(on){store(function(l){var r=JSON.parse(l.getItem(KEY)||'null');if(!on||!r||r.state!=='pending')forget();else{r.state='active';l.setItem(KEY,JSON.stringify(r));}});}
         function fire(name,detail){document.dispatchEvent(new CustomEvent(name,{detail:detail}));}
         var f=document.getElementById('aud-form');
         if(f){
@@ -194,8 +205,9 @@ public static partial class AudiencePages
           f.addEventListener('submit',function(e){e.preventDefault();
             if(!nl.checked){say(t.needNewsletter,true);return;}
             var b=f.querySelector('button');b.disabled=true;say(t.working,false);
-            call('POST','subscribe',{email:f.elements.email.value,language:root.dataset.lang,newsletter:true,adId:ad.checked,wordingVersion:root.dataset.version})
-              .then(function(r){if(r.status===202){f.hidden=true;say(t.sent,false);}else{b.disabled=false;fail(r);}},function(){b.disabled=false;say(t.unavailable,true);});});
+            var email=f.elements.email.value,adOn=ad.checked;
+            call('POST','subscribe',{email:email,language:root.dataset.lang,newsletter:true,adId:adOn,wordingVersion:root.dataset.version})
+              .then(function(r){if(r.status===202){f.hidden=true;say(t.sent,false);return (adOn?hash(email):Promise.resolve(null)).then(remember);}else{b.disabled=false;fail(r);}},function(){b.disabled=false;say(t.unavailable,true);});});
         }
         Array.prototype.forEach.call(root.querySelectorAll('button[data-action]'),function(b){
           b.addEventListener('click',function(){
@@ -204,9 +216,10 @@ public static partial class AudiencePages
             req.then(function(r){
               if(r.status===400){say(t.linkBad,true);return;}
               if(a==='confirm'&&r.status===200){return r.json().then(function(j){
+                activate(!!j.adId);
                 say(j.adId?t.confirmed+' '+t.confirmedAdId:t.confirmed,false);
                 fire('audience:confirmed',{newsletter:!!j.newsletter,adId:!!j.adId,wordingVersion:j.wordingVersion||''});});}
-              if(r.status===204){say(a==='unsubscribe'?t.unsubscribed:t.withdrawn,false);
+              if(r.status===204){forget();say(a==='unsubscribe'?t.unsubscribed:t.withdrawn,false);
                 fire(a==='unsubscribe'?'audience:unsubscribed':'audience:ad-id-withdrawn',{});return;}
               fail(r);
             },function(){say(t.unavailable,true);});
