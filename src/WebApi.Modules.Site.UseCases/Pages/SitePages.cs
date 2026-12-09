@@ -553,9 +553,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (!amp && ads is not null
             && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language), ct) is { Page: { } adsPage })
         {
-            html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl);
-            // Designed pages carry no policy; the site's own page widens its own for GPT and the consent tool.
-            if (csp is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null);
+            // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
+            // on each of its scripts. A new nonce each time changes the body, so these pages get no 304 (pages are sent with
+            // max-age=0 and revalidated anyway).
+            var nonce = csp is null ? null : AdsInjection.NewNonce();
+            html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
+            if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce);
         }
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
     }
