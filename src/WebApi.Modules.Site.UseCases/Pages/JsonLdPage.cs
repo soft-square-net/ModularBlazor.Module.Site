@@ -32,9 +32,10 @@ public sealed record PublisherInfo(string Id, string Url, string? Name, string? 
             profile?.AlternateName, logo, profile?.SameAs?.Where(s => Uri.TryCreate(s, UriKind.Absolute, out var u) && u.Scheme is "http" or "https").ToList());
     }
 
+    // A path is checked first: on Linux "/files/x.png" parses as an absolute file:// address.
     private static string? Absolute(string origin, string address) =>
-        Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.Scheme is "http" or "https" ? address : null
-        : address.StartsWith('/') && !address.StartsWith("//", StringComparison.Ordinal) ? origin + address
+        address.StartsWith('/') ? address.StartsWith("//", StringComparison.Ordinal) ? null : origin + address
+        : Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? address
         : null;
 }
 
