@@ -33,7 +33,7 @@ public sealed partial class BreadcrumbAndIndexingTests
         page.Body.ShouldContain("<li aria-current=\"page\">افتتاح الخط الرابع</li>");
         _source.Calls.ShouldContain("lists ar Term 12 1 1");
 
-        var crumbs = JsonLd(page.Body).GetProperty("itemListElement");
+        var crumbs = Node(page.Body, "BreadcrumbList").GetProperty("itemListElement");
         crumbs.GetArrayLength().ShouldBe(3);
         crumbs[0].GetProperty("item").GetString().ShouldBe("https://news.example/ar/");
         crumbs[1].GetProperty("item").GetString().ShouldBe("https://news.example/ar/politics");
@@ -52,7 +52,7 @@ public sealed partial class BreadcrumbAndIndexingTests
         page.Body.ShouldStartWith("<!doctype html><html lang=\"ar\"><head><title>t</title><script type=\"application/ld+json\">");
         page.Body.ShouldContain("</script></head><body class=\"x\"><nav class=\"site-crumbs\"");
         page.Body.ShouldEndWith("</nav><main>d</main></body></html>");
-        JsonLd(page.Body).GetProperty("itemListElement").GetArrayLength().ShouldBe(2); // no section
+        Node(page.Body, "BreadcrumbList").GetProperty("itemListElement").GetArrayLength().ShouldBe(2); // no section
     }
 
     [Fact]
@@ -68,25 +68,32 @@ public sealed partial class BreadcrumbAndIndexingTests
 
         var page = await Get("ar/news/الخط-الرابع");
 
+        // One script for everything that parsed (the article, the other graph, the trail); the one that is not JSON stays.
         var scripts = LdScript().Matches(page.Body).Select(m => m.Groups[1].Value).ToList();
-        var article = JsonDocument.Parse(scripts.Single(s => s.Contains("\"headline\""))).RootElement;
+        scripts.Count.ShouldBe(2);
+        scripts.ShouldContain("not json");
+        var graph = JsonDocument.Parse(scripts.Single(s => s != "not json")).RootElement.GetProperty("@graph").EnumerateArray().ToList();
+        graph.Count.ShouldBe(5);
+        var article = graph[0];
         article.GetProperty("articleSection").GetString().ShouldBe("سياسة");
         article.GetProperty("headline").GetString().ShouldBe("a < b");
-        var graph = JsonDocument.Parse(scripts.Single(s => s.Contains("@graph"))).RootElement.GetProperty("@graph");
-        graph[0].TryGetProperty("articleSection", out _).ShouldBeFalse();
-        graph[1].GetProperty("articleSection").GetString().ShouldBe("سياسة");
-        graph[2].GetProperty("articleSection").GetString().ShouldBe("Own");
+        graph[1].TryGetProperty("articleSection", out _).ShouldBeFalse(); // a WebPage is no article
+        graph[2].GetProperty("articleSection").GetString().ShouldBe("سياسة");
+        graph[3].GetProperty("articleSection").GetString().ShouldBe("Own");
+        graph[4].GetProperty("@type").GetString().ShouldBe("BreadcrumbList");
         page.Body.ShouldContain("<script type=\"application/ld+json\">not json</script>");
     }
 
     [Fact]
-    public async Task WithoutASectionAnArticleIsLeftAsItWas()
+    public async Task WithoutASectionAnArticleHasNoSection()
     {
         Arabic(category: null);
         const string ld = "<script type=\"application/ld+json\">{\"@type\": \"NewsArticle\"}</script>";
         _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head>" + ld + "</head><body>d</body></html>";
 
-        (await Get("ar/news/الخط-الرابع")).Body.ShouldContain(ld);
+        var article = Node((await Get("ar/news/الخط-الرابع")).Body, "NewsArticle");
+
+        article.TryGetProperty("articleSection", out _).ShouldBeFalse();
     }
 
     [Theory]
@@ -106,7 +113,7 @@ public sealed partial class BreadcrumbAndIndexingTests
         var page = await Get("ar/news/الخط-الرابع");
 
         page.Status.ShouldBe(200);
-        JsonLd(page.Body).GetProperty("itemListElement").GetArrayLength().ShouldBe(2);
+        Node(page.Body, "BreadcrumbList").GetProperty("itemListElement").GetArrayLength().ShouldBe(2);
     }
 
     [Fact]
@@ -158,8 +165,14 @@ public sealed partial class BreadcrumbAndIndexingTests
         page.Body.ShouldNotContain("noindex");
     }
 
-    private static JsonElement JsonLd(string html) =>
-        JsonDocument.Parse(LdScript().Match(html).Groups[1].Value).RootElement;
+    /// <summary>The one JSON-LD script of the page, and in its <c>@graph</c> the node of a type.</summary>
+    private static JsonElement Node(string html, string type)
+    {
+        var scripts = LdScript().Matches(html).Select(m => m.Groups[1].Value).ToList();
+        scripts.Count.ShouldBe(1);
+        return JsonDocument.Parse(scripts[0]).RootElement.GetProperty("@graph").EnumerateArray()
+            .Single(n => n.GetProperty("@type").GetString() == type);
+    }
 
     [GeneratedRegex("<script type=\"application/ld\\+json\">(.*?)</script>", RegexOptions.Singleline)]
     private static partial Regex LdScript();
