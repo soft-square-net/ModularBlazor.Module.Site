@@ -20,6 +20,7 @@ Paths as a reader sees them on the site's host name:
 | `/robots.txt`, `/sitemap*.xml`, `/.well-known/tdmrep.json`, `/llms.txt`, `/{language}/[{section}/ or tags/{slug}/]feed.xml` and `atom.xml` | **Forwarded to Module.Seo**, its body, type and `Cache-Control` kept. Without Seo: the module's own plain sitemap and robots.txt, and 404 for the rest |
 | `/{path}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
 | `/site-formats.js` | The reader-side format chooser |
+| `/ads.txt`, `/app-ads.txt` | The tenant's ads.txt, from the [Ads Server](#display-ads), on any of its hosts; 404 without it |
 
 The folder is written one way: the language in lower case, the home page with its slash and every other page without
 one; other spellings get a 301. A language the site does not have is not a folder (404). `?lang=` on a page asks for
@@ -139,6 +140,40 @@ Readers; without one, `Site:Formats:*` apply.
 On the default template the page's Content-Security-Policy then also allows the module's own script, the variants'
 stylesheets, fonts, images and media, and (measure only) the beacon's origin. Designed pages carry no policy of the site.
 
+## Display ads
+
+A tenant with the **Ads Server** (`ModularBlazor.Modules.Ads.Server`) gets Google Ad Manager display ads on its post
+pages (the web page, never the AMP page). For each page Site asks the Ads Server
+`GET /api/ads/public/page?post={publicId}&section={termId}&lang={language}` (anonymous, `X-Tenant`; `section` is the
+post's category term, left out without one) and, when the answer has ads, adds to the page after everything else:
+
+- in the head: the answer as an inert JSON block, `<script type="application/json" id="mud-ads-config">` (escaped, so no
+  value can end it); Google's consent tool (`https://fundingchoicesmessages.google.com/i/pub-…?ers=1`, async) when the config's
+  `cmp` is `google` with a publisher id; and MudTail's ads plugin, site edition, as a module script
+  (`Site:Ads:PluginUrl`), which loads GPT, waits for consent and fills the slots;
+- empty slots, `<div class="mud-ad" data-mud="ad-slot" data-ad-id="{id}"></div>`: the `top-banner` after the article's
+  `<h1>` (designed pages: after the breadcrumbs at the start of the body); each `in-article` slot after its `after`-th
+  paragraph of the page's first `<article>` (the site's own date line and summary not counted), never after the last
+  paragraph; the `mobile-anchor` before `</body>`. Other slot types are left out.
+
+The Ads Server answers a 404 problem when the page has no ads (ads off, the section off, the post on its ads-off list);
+then, and when the config says `enabled: false`, the page is unchanged. **Ads fail open**: without the Ads Server (404
+or 401 at its route), or when it fails, the page is served exactly as without ads, never a 503. After a failure the
+page's last answer on this replica is used (none: no ads) and the Ads Server is asked again after 10 seconds. Answers
+are cached like Content's (`Site:CacheSeconds`, not dropped by publication events: an ads-off change shows within
+that time).
+
+While ads show, the default template's Content-Security-Policy is widened (`AdsInjection.Csp`): scripts and
+connections from `'self'` (the plugin), `securepubads.g.doubleclick.net` (GPT), `fundingchoicesmessages.google.com`
+(consent), `*.doubleclick.net`, `*.googlesyndication.com` and `adservice.google.com`; frames from
+`tpc.googlesyndication.com`, `*.googlesyndication.com`, `*.doubleclick.net` and the consent tool; images and media over
+https; the reader-formats beacon when it has one. Without ads the policy is unchanged. Designed pages carry no policy
+of the site.
+
+**`/ads.txt` and `/app-ads.txt`** are the Ads Server's `GET /api/ads/public/ads.txt`, its type and `Cache-Control`
+kept, on every host of the tenant without a redirect (crawlers read them per host). 404 without the Ads Server; when it
+fails, its last answer on this replica, else 503 (crawlers keep the file they have).
+
 ## Gateway and tenants
 
 The platform needs no route at the root. The gateway rewrites the **site's host names** to this module:
@@ -220,6 +255,8 @@ Set them on the Host Modules page.
 | `Site:Formats:Exploration` | `10` | Percent of consented readers shown another allowed format (0 to 50), for such a tenant |
 | `Site:Formats:Allowed` | the five starters | Format keys, separated by commas, for such a tenant |
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
+| `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
+| `Site:Ads:PluginUrl` | `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js` | MudTail's ads plugin (site edition). A path on the site (`/…`) only: the policy allows `'self'`; anything else is ignored |
 
 ## Caching
 

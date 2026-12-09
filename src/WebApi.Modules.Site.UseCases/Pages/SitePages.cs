@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -65,19 +66,24 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// <item><c>/</c>: 301 to the default language's home page, <c>/{language}/</c> (never chosen by the reader's IP);</item>
 /// <item>the crawl files, forwarded to Module.Seo: <c>robots.txt</c>, <c>.well-known/tdmrep.json</c>, the sitemaps,
 /// <c>llms.txt</c> and the feeds (Site's plain sitemap and <c>robots.txt</c> without it);</item>
+/// <item><c>/ads.txt</c> and <c>/app-ads.txt</c>: the Ads Server's, on any host, before any redirect;</item>
 /// <item><c>/amp/{language}/…</c>: the post's AMP page, or 301 to its page while the tenant's AMP is off;</item>
 /// <item><c>/{language}/</c>, <c>/{language}/{term-slug}</c>, <c>/{language}{tagPrefix}/{slug}</c>: the home, section and
 /// tag pages, <c>?page=2</c> and on;</item>
 /// <item>any other address: a post (Content answers 301 for old addresses and <c>?lang=</c>), or 410, or 404;
-/// <c>?format={key}</c>: the post in one of the site's formats (a variant, never indexed).</item>
+/// <c>?format={key}</c>: the post in one of the site's formats (a variant, never indexed). A post's web page gets the
+/// display ads of the Ads Server (<see cref="AdsInjection"/>), never failing for them.</item>
 /// </list>
 /// A source that cannot answer makes a 503, never a 404 and never the default template. While the environment may not be
 /// indexed, every answer is <c>noindex</c> and pages show a "staging" ribbon.
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
-    IAppLinkFiles? appLinks = null)
+    IAppLinkFiles? appLinks = null, SiteAds? ads = null)
 {
+    /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
+    public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
+
     /// <summary>The app-link files, answered by the Readers service; never redirected (Android and Apple refuse a redirect).</summary>
     public static readonly IReadOnlySet<string> AppLinkPaths =
         new HashSet<string>(StringComparer.Ordinal) { ".well-known/assetlinks.json", ".well-known/apple-app-site-association" };
@@ -96,6 +102,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             if (request.Path == FormatScript.File)
                 return new SiteResponse(200, FormatScript.ContentType, FormatScript.Text, SiteCaching.Immutable);
             if (AppLinkPaths.Contains(request.Path)) return await AppLinkAsync(request, ct);
+            if (AdsTxtPaths.Contains(request.Path)) return await AdsTxtAsync(request, lang, ct);
             var settings = _settings = await seo.SettingsAsync(ct);
             var response = await AnswerAsync(request, lang, settings, ct);
             return settings.Indexable || response.NoIndex ? response : response with { NoIndex = true };
@@ -542,6 +549,14 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
+        // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
+        if (!amp && ads is not null
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language), ct) is { Page: { } adsPage })
+        {
+            html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl);
+            // Designed pages carry no policy; the site's own page widens its own for GPT and the consent tool.
+            if (csp is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null);
+        }
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
     }
 
@@ -643,6 +658,18 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 CacheControl: file.CacheControl),
             _ => throw new SiteSourceException($"The Readers service answered {file.Status} for /{request.Path}.")
         };
+    }
+
+    /// <summary>
+    /// <c>/ads.txt</c> and <c>/app-ads.txt</c>: the tenant's Ads Server's ads.txt, with its own <c>Cache-Control</c>; 404 without
+    /// the Ads Server. Before any host redirect: each host serves it.
+    /// </summary>
+    private async Task<SiteResponse> AdsTxtAsync(SiteRequest request, string? lang, CancellationToken ct)
+    {
+        var file = ads is null ? null : await ads.AdsTxtAsync(ct);
+        return file is { Status: 200 }
+            ? new SiteResponse(200, file.ContentType ?? "text/plain; charset=utf-8", file.Body, SiteCaching.Page, CacheControl: file.CacheControl)
+            : NotFound(request, lang);
     }
 
     private SiteResponse NotFound(SiteRequest request, string? lang)

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
@@ -174,5 +175,85 @@ public sealed class CrawlFileTests
     {
         _seo.Settings = null;
         XDocument.Parse((await Get("sitemap.xml")).Body).Root!.Elements().ShouldBeEmpty();
+    }
+
+    // ---- ads.txt ------------------------------------------------------------------------------------------------------
+
+    private const string AdsTxt = "google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n";
+    private readonly FakeAds _ads = new();
+    private readonly AdsMemory _adsMemory = new();
+
+    private Task<SiteResponse> GetAds(string path, string host = "news.example", bool withAds = true) =>
+        Samples.Pages(_source, seo: _seo, ads: withAds ? _ads : null, adsMemory: _adsMemory)
+            .GetAsync(new SiteRequest(path, BaseUrl: "https://news.example") { Host = host }, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData("ads.txt")]
+    [InlineData("app-ads.txt")]
+    public async Task AdsTxtIsTheAdsServersWithItsOwnCaching(string path)
+    {
+        _ads.AdsTxt = new AdsFile(200, "text/plain; charset=utf-8", AdsTxt, "public, max-age=60");
+
+        var file = await GetAds(path);
+
+        file.Status.ShouldBe(200);
+        file.Body.ShouldBe(AdsTxt);
+        file.ContentType.ShouldBe("text/plain; charset=utf-8");
+        file.CacheControl.ShouldBe("public, max-age=60");
+        _source.Calls.ShouldBeEmpty();
+    }
+
+    /// <summary>Crawlers read ads.txt on each host: a host of another language, or no site host at all, is not redirected.</summary>
+    [Theory]
+    [InlineData("en.news.example")]
+    [InlineData("other.example")]
+    public async Task AdsTxtIsServedOnAnyHostWithoutARedirect(string host)
+    {
+        _seo.Settings = Samples.SeoSettings(hosts: new() { ["ar"] = "news.example", ["en"] = "en.news.example" });
+        _ads.AdsTxt = new AdsFile(200, "text/plain", "x", null);
+
+        (await GetAds("ads.txt", host)).Status.ShouldBe(200);
+    }
+
+    [Fact]
+    public async Task WithoutTheAdsServerAdsTxtIsNotFound()
+    {
+        _ads.AdsTxt = null;
+
+        (await GetAds("ads.txt")).Status.ShouldBe(404);
+        (await GetAds("ads.txt", withAds: false)).Status.ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task TheAdsServersNotFoundIsNotFound()
+    {
+        _ads.AdsTxt = new AdsFile(404, null, "", null);
+
+        var file = await GetAds("ads.txt");
+
+        file.Status.ShouldBe(404);
+        file.Caching.ShouldBe(SiteCaching.Revalidate);
+    }
+
+    [Fact]
+    public async Task AFailingAdsServerServesItsLastAdsTxtElse503()
+    {
+        _ads.Failure = new SiteSourceException("The Ads Server could not be reached.");
+        var first = await GetAds("ads.txt");
+        first.Status.ShouldBe(503);
+        first.Caching.ShouldBe(SiteCaching.Never);
+
+        var memory = new AdsMemory();
+        _ads.Failure = null;
+        _ads.AdsTxt = new AdsFile(200, "text/plain", "kept", null);
+        (await Samples.Pages(_source, seo: _seo, ads: _ads, adsMemory: memory)
+            .GetAsync(new SiteRequest("ads.txt") { Host = "news.example" }, TestContext.Current.CancellationToken)).Body.ShouldBe("kept");
+        _ads.Failure = new SiteSourceException("The Ads Server answered 500.");
+
+        var kept = await Samples.Pages(_source, seo: _seo, ads: _ads, adsMemory: memory)
+            .GetAsync(new SiteRequest("ads.txt") { Host = "news.example" }, TestContext.Current.CancellationToken);
+
+        kept.Status.ShouldBe(200);
+        kept.Body.ShouldBe("kept");
     }
 }

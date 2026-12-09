@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
+using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -37,6 +38,10 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IAppLinkFiles, ReadersAppLinkFiles>();
         services.AddSingleton<SeoMemory>();
         services.AddScoped<SiteSeoReader>();
+        // The Ads Server's public answers (page configs, ads.txt), behind the cache and failing open (SiteAds).
+        services.AddScoped<IAdsSource, AdsSiteSource>();
+        services.AddSingleton<AdsMemory>();
+        services.AddScoped<SiteAds>();
         return services;
     }
 }
