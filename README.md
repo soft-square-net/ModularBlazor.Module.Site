@@ -204,7 +204,7 @@ The pages' script calls the site's own origin: `POST /_audience/subscribe` and `
 those four paths; the reader's cookies and other headers are not sent, only the reader's address in `Site:Audience:ClientIpHeader`
 (the last `X-Forwarded-For` entry, else the connection's) for the service's per-client limit; set the same header name in the service's
 `Audience:ClientIpHeader` and let your front end strip it from outside requests. A sign-up is at most 2 KB (413). Nothing is cached and
-nothing is logged here: no email, no token. After a confirmation, an opt-out or a withdrawal the page fires the DOM events
+nothing is logged here: no email, no token. **Ad-ID record:** when the ad-ID box was ticked the page's script keeps, in the browser's `localStorage` (`mudtail.audience.v1`, first-party), the base64 SHA-256 of the normalised email as `pending`; it becomes `active` only when the confirmation on this same browser succeeds with the ad-ID consent, and the unsubscribe/withdraw buttons delete it and any stored UID2 token. The hash is made in the browser and is sent to no server of ours; MudTail's ads plugin reads the record. A confirmation opened on another device finds no pending record and so makes no ad ID. After a confirmation, an opt-out or a withdrawal the page fires the DOM events
 `audience:confirmed` (`{ newsletter, adId, wordingVersion }`), `audience:unsubscribed` and `audience:ad-id-withdrawn`, for the page's
 ad-ID script (the MudTail wiring of the next change) to start or clear its identifier.
 
