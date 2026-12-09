@@ -130,6 +130,14 @@ public sealed class FakeAds : IAdsSource
     public Exception? Failure { get; set; }
     public List<AdsPageQuery> Queries { get; } = [];
     public int AdsTxtCalls { get; private set; }
+    public AdsReply? Reply { get; set; }
+    public List<AdsForward> Forwards { get; } = [];
+
+    public Task<AdsReply?> ForwardAsync(AdsForward request, CancellationToken ct)
+    {
+        Forwards.Add(request);
+        return Failure is null ? Task.FromResult(Reply) : throw Failure;
+    }
 
     public Task<AdsPage?> GetPageAsync(AdsPageQuery query, CancellationToken ct)
     {

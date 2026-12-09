@@ -62,6 +62,13 @@ public sealed class AdsInjectionTests
     }
 
     [Fact]
+    public void ThePolicyNamesPrebidServersOriginInConnectSrcOnlyWhenThereIsOne()
+    {
+        AdsInjection.Csp(null, "n").ShouldNotContain("5100");
+        AdsInjection.Csp(null, "n", "http://localhost:5100").ShouldContain("connect-src 'self' https: http://localhost:5100;");
+    }
+
+    [Fact]
     public async Task TheSitesOwnPageGetsTheConfigConsentTagPluginAndSlots()
     {
         Publish();

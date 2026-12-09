@@ -558,7 +558,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // max-age=0 and revalidated anyway).
             var nonce = csp is null ? null : AdsInjection.NewNonce();
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
-            if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce);
+            if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
         }
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
     }

@@ -174,6 +174,14 @@ of the site.
 kept, on every host of the tenant without a redirect (crawlers read them per host). 404 without the Ads Server; when it
 fails, its last answer on this replica, else 503 (crawlers keep the file they have).
 
+**Header bidding (Prebid).** When the Ads Server's page config has a `prebid` block, the page's script calls three paths on the site's
+own origin, which Site forwards to the tenant's Ads Server (`/api/ads/public/…`, with `X-Tenant`) and answers with its status, body,
+`Cache-Control` and `Vary`: `GET /_ads/floors` (the floors for the viewer's pricing tier), `GET /_ads/currency.json` and
+`POST /_ads/analytics` (a sampled auction report, at most 8 KB, sent on as JSON). Only those three paths are forwarded; the
+reader's cookies and other headers are not, only the CDN's country header (`Site:Ads:ForwardHeaders`, which the floors depend on).
+Without an Ads Server, or with `Site:Ads:Enabled` off: 404; an Ads Server that fails: 503. The page's policy lists our Prebid
+Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
+
 ## Gateway and tenants
 
 The platform needs no route at the root. The gateway rewrites the **site's host names** to this module:
@@ -257,6 +265,7 @@ Set them on the Host Modules page.
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
 | `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
 | `Site:Ads:PluginUrl` | `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js` | MudTail's ads plugin (site edition). A path on the site (`/…`) only: the policy allows `'self'`; anything else is ignored |
+| `Site:Ads:ForwardHeaders` | `CF-IPCountry`, `CloudFront-Viewer-Country`, `X-Vercel-IP-Country`, `X-Country-Code`, `X-Geo-Country` | Request headers passed on to the Ads Server with the header-bidding calls (the viewer's country); nothing else of the request is |
 
 ## Caching
 

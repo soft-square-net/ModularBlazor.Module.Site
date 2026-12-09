@@ -36,13 +36,28 @@ public sealed class SiteHttpClient : IDisposable
     /// GET <paramref name="url"/> (relative to <see cref="SiteOptions.ApiBaseUrl"/>, the gateway) for the tenant, the whole
     /// answer read within the client's timeout. Throws <see cref="SiteSourceException"/> when it cannot be sent or read.
     /// </summary>
-    public async Task<HttpResponseMessage> SendAsync(SiteOptions options, string tenant, string service, string url, CancellationToken ct)
+    public Task<HttpResponseMessage> SendAsync(SiteOptions options, string tenant, string service, string url, CancellationToken ct) =>
+        SendAsync(options, tenant, service, HttpMethod.Get, url, null, null, ct);
+
+    /// <summary>
+    /// <see cref="SendAsync(SiteOptions, string, string, string, CancellationToken)"/> with a method, extra request headers and a
+    /// JSON body: for the calls the reader's page makes through the site (header-bidding floors and analytics).
+    /// </summary>
+    public async Task<HttpResponseMessage> SendAsync(SiteOptions options, string tenant, string service, HttpMethod method, string url,
+        IReadOnlyDictionary<string, string>? headers, byte[]? jsonBody, CancellationToken ct)
     {
         if (!Uri.TryCreate(options.ApiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUrl)
             || baseUrl.Scheme is not ("http" or "https"))
             throw new SiteSourceException("Site:ApiBaseUrl is not set: give the Site module the gateway's address on the Host Modules page.");
-        var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUrl, url));
+        var request = new HttpRequestMessage(method, new Uri(baseUrl, url));
         request.Headers.Add(TenancyNames.Header, tenant);
+        if (headers is not null)
+            foreach (var (name, value) in headers) request.Headers.TryAddWithoutValidation(name, value);
+        if (jsonBody is not null)
+        {
+            request.Content = new ByteArrayContent(jsonBody);
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
         try
         {
             return await Client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);

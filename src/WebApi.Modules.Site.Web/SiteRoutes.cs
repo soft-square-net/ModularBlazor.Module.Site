@@ -8,5 +8,9 @@ namespace soft.square.net.WebApi.Modules.Site.Web;
 /// </summary>
 public sealed class SiteRoutes : ICarterModule
 {
-    public void AddRoutes(IEndpointRouteBuilder app) => PublicPage.Map(app);
+    public void AddRoutes(IEndpointRouteBuilder app)
+    {
+        PublicPage.Map(app);
+        AdsProxy.Map(app); // before the catch-all's reach: the more specific routes win
+    }
 }

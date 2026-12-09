@@ -32,9 +32,12 @@ public static partial class AdsInjection
     /// </summary>
     /// <param name="beacon">The format chooser's beacon, when it has one (kept even when it is not https).</param>
     /// <param name="nonce">The response's nonce (<see cref="NewNonce"/>), on every script of the page (<see cref="Apply"/>).</param>
-    public static string Csp(Uri? beacon, string nonce) =>
+    /// <param name="pbsOrigin">Our Prebid Server's origin from the page config; listed in <c>connect-src</c> because it need not be https
+    /// (a local one is not).</param>
+    public static string Csp(Uri? beacon, string nonce, string? pbsOrigin = null) =>
         "default-src 'self'; script-src 'nonce-" + nonce + "' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:"
         + "; connect-src 'self' https:" + (beacon is null ? "" : " " + beacon.GetLeftPart(UriPartial.Authority))
+        + (pbsOrigin is null ? "" : " " + pbsOrigin)
         + "; frame-src https:; img-src 'self' https: data:; media-src 'self' https:; style-src 'self' 'unsafe-inline'"
         + "; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 

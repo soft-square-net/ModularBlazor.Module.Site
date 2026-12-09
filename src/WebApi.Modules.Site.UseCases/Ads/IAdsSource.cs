@@ -20,7 +20,33 @@ public interface IAdsSource
 
     /// <summary><c>GET ads.txt</c> as the Ads Server answers it (200, its own 404, or 503); null when it is not active.</summary>
     Task<AdsFile?> GetAdsTxtAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Forwards one of the header-bidding calls the page's script makes (<see cref="AdsForward.Paths"/>) to the Ads Server and
+    /// returns its answer; null when the Ads Server is not active for the tenant.
+    /// </summary>
+    Task<AdsReply?> ForwardAsync(AdsForward request, CancellationToken ct);
 }
+
+/// <summary>
+/// A call the page's script makes to the Ads Server through the site's own origin: the floors and currency files and the
+/// analytics report. <see cref="Headers"/> are request headers to pass on (the CDN's country header, which the floors depend on).
+/// </summary>
+public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<string, string> Headers, byte[]? Body = null)
+{
+    public const string Floors = "floors";
+    public const string Currency = "currency.json";
+    public const string Analytics = "analytics";
+
+    /// <summary>The only paths forwarded.</summary>
+    public static readonly IReadOnlySet<string> Paths = new HashSet<string>(StringComparer.Ordinal) { Floors, Currency, Analytics };
+
+    /// <summary>The largest analytics report forwarded (the Ads Server refuses larger ones).</summary>
+    public const int MaxBodyBytes = 8 * 1024;
+}
+
+/// <summary>The Ads Server's answer to a forwarded call, with the headers that say how to cache it.</summary>
+public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary);
 
 /// <summary>What the Ads Server is asked for a post's page: its public id, section term (if any) and language.</summary>
 public sealed record AdsPageQuery(string PublicId, string? Section, string Language);
@@ -54,7 +80,8 @@ public sealed record AdsSlot(string Id, string Type, int? After)
 /// </summary>
 /// <param name="Config">The whole config as JSON, escaped for HTML (no <c>&lt;</c>, <c>&gt;</c> or <c>&amp;</c>), for the page.</param>
 /// <param name="CmpPublisherId">The AdSense publisher id (<c>pub-…</c>) of Google's consent tool; null: no consent tag.</param>
-public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<AdsSlot> Slots, string? CmpPublisherId)
+/// <param name="PbsOrigin">Our Prebid Server's origin (<c>prebid.pbsUrl</c> of the config, scheme and authority); null: no header bidding there.</param>
+public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<AdsSlot> Slots, string? CmpPublisherId, string? PbsOrigin = null)
 {
     /// <summary>A page without ads.</summary>
     public static readonly AdsPage None = new(false, "{}", [], null);
@@ -82,7 +109,11 @@ public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<
         if (config["cmp"] is JsonObject cmp && Text(cmp["kind"]) == "google" && Text(cmp["publisherId"]) is { } pub
             && Publisher().Match(pub) is { Success: true } m)
             publisher = m.Groups[1].Value;
-        return new AdsPage(enabled, config.ToJsonString(Html), slots, publisher);
+        string? pbs = null;
+        if (config["prebid"] is JsonObject prebid && Text(prebid["pbsUrl"]) is { } url && Uri.TryCreate(url, UriKind.Absolute, out var pbsUri)
+            && pbsUri.Scheme is "http" or "https" && pbsUri.UserInfo.Length == 0)
+            pbs = pbsUri.GetLeftPart(UriPartial.Authority);
+        return new AdsPage(enabled, config.ToJsonString(Html), slots, publisher, pbs);
     }
 
     private static string? Text(JsonNode? node) =>
@@ -106,4 +137,11 @@ public sealed class AdsOptions
 
     /// <summary>The site edition of MudTail's ads plugin, on the site's own host (the CSP allows <c>'self'</c>).</summary>
     public string PluginUrl { get; set; } = DefaultPluginUrl;
+
+    /// <summary>
+    /// Request headers passed on to the Ads Server with the header-bidding calls: the ones CDNs put the viewer's country in.
+    /// The Ads Server reads the one its settings name; the others are ignored there.
+    /// </summary>
+    public string[] ForwardHeaders { get; set; } =
+        ["CF-IPCountry", "CloudFront-Viewer-Country", "X-Vercel-IP-Country", "X-Country-Code", "X-Geo-Country"];
 }
