@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 
@@ -21,21 +22,27 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 /// </summary>
 public static partial class AdsInjection
 {
-    /// <summary>Where the plugin loads ads and the consent tool from (the site edition of MudTail's ads plugin).</summary>
-    private const string Google =
-        "https://securepubads.g.doubleclick.net https://fundingchoicesmessages.google.com https://*.doubleclick.net"
-        + " https://*.googlesyndication.com https://adservice.google.com";
-
     /// <summary>
-    /// The site's own page's policy while it shows ads: its own scripts (the plugin, the format chooser), GPT and Google's
-    /// consent tool, ad frames, creatives' images and media over https; the chooser's beacon when it has one.
+    /// The site's own page's policy while it shows ads: the strict, nonce-based policy Google's Publisher Tag supports
+    /// (developers.google.com/publisher-tag/guides/content-security-policy). Scripts run when they carry the page's nonce
+    /// (Site's own, the consent tag, the plugin) or when one of those loads them ('strict-dynamic': GPT and what it loads);
+    /// 'unsafe-inline' and https: only for browsers without 'strict-dynamic', which ignore both otherwise. Connections,
+    /// frames, images and media go to any https host: Google's ad hosts change over time, so a list would break ads.
+    /// Creatives render in cross-domain SafeFrames (the plugin forces them), so the page's policy never reaches them.
     /// </summary>
-    public static string Csp(Uri? beacon) =>
-        "default-src 'none'; script-src 'self' " + Google
-        + "; connect-src 'self' " + Google + (beacon is null ? "" : " " + beacon.GetLeftPart(UriPartial.Authority))
-        + "; frame-src https://tpc.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://fundingchoicesmessages.google.com"
-        + "; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' https:; font-src 'self' data:"
-        + "; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+    /// <param name="beacon">The format chooser's beacon, when it has one (kept even when it is not https).</param>
+    /// <param name="nonce">The response's nonce (<see cref="NewNonce"/>), on every script of the page (<see cref="Apply"/>).</param>
+    /// <param name="pbsOrigin">Our Prebid Server's origin from the page config; listed in <c>connect-src</c> because it need not be https
+    /// (a local one is not).</param>
+    public static string Csp(Uri? beacon, string nonce, string? pbsOrigin = null) =>
+        "default-src 'self'; script-src 'nonce-" + nonce + "' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:"
+        + "; connect-src 'self' https:" + (beacon is null ? "" : " " + beacon.GetLeftPart(UriPartial.Authority))
+        + (pbsOrigin is null ? "" : " " + pbsOrigin)
+        + "; frame-src https:; img-src 'self' https: data:; media-src 'self' https:; style-src 'self' 'unsafe-inline'"
+        + "; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+    /// <summary>A fresh nonce for one response: 128 random bits, base64.</summary>
+    public static string NewNonce() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>A slot's placeholder; the id is one the config parser allowed (letters, digits, <c>-</c>, <c>_</c>).</summary>
     public static string Slot(string id) =>
@@ -43,7 +50,8 @@ public static partial class AdsInjection
 
     /// <param name="designed">A designed page (ContentDesigner's), not the site's own template.</param>
     /// <param name="pluginUrl">The plugin's address on the site (<see cref="AdsOptions.PluginUrl"/>); another value is ignored.</param>
-    public static string Apply(string html, AdsPage ads, bool designed, string? pluginUrl)
+    /// <param name="nonce">The response's nonce, written on every script of the page; null for a page without a policy.</param>
+    public static string Apply(string html, AdsPage ads, bool designed, string? pluginUrl, string? nonce = null)
     {
         if (!ads.Enabled || ads.Slots.Count == 0) return html;
         // In-article first: the paragraphs are counted before any other slot is placed.
@@ -52,7 +60,8 @@ public static partial class AdsInjection
             html = designed ? AfterCrumbs(html, Slot(top.Id)) : AfterHeading(html, Slot(top.Id));
         if (ads.Slots.FirstOrDefault(s => s.Type == AdsSlot.MobileAnchor) is { } anchor)
             html = BeforeBodyEnd(html, Slot(anchor.Id));
-        return PageInjection.InHead(html, Head(ads, pluginUrl));
+        html = PageInjection.InHead(html, Head(ads, pluginUrl));
+        return nonce is null ? html : ScriptTag().Replace(html, "<script nonce=\"" + nonce + "\"");
     }
 
     private static string Head(AdsPage ads, string? pluginUrl)
@@ -65,6 +74,10 @@ public static partial class AdsInjection
                    : "")
                + "<script type=\"module\" src=\"" + WebUtility.HtmlEncode(plugin) + "\"></script>";
     }
+
+    /// <summary>A script tag's start (not one that already has its nonce).</summary>
+    [GeneratedRegex(@"<script(?=[\s>])(?![^>]*\snonce=)", RegexOptions.IgnoreCase)]
+    private static partial Regex ScriptTag();
 
     /// <summary>A path on the site's own host (<c>/…</c>, not <c>//host</c>): what the CSP's <c>'self'</c> allows.</summary>
     private static bool IsSitePath(string? url) =>

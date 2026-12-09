@@ -46,6 +46,19 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
             response.Headers.CacheControl?.ToString());
     }
 
+    public async Task<AdsReply?> ForwardAsync(AdsForward forward, CancellationToken ct)
+    {
+        if (!AdsForward.Paths.Contains(forward.Path)) throw new ArgumentException("Not a path Site forwards.", nameof(forward));
+        using var response = await http.SendAsync(options.CurrentValue, tenant.Required.Id, Ads, new HttpMethod(forward.Method),
+            Root + forward.Path, forward.Headers, forward.Body, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
+        if (response.StatusCode == HttpStatusCode.NotFound && !IsProblem(response)) return null;
+        if ((int)response.StatusCode >= 500) throw Failure(response);
+        return new AdsReply((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(),
+            await response.Content.ReadAsByteArrayAsync(ct), response.Headers.CacheControl?.ToString(),
+            response.Headers.Vary.Count > 0 ? string.Join(", ", response.Headers.Vary) : null);
+    }
+
     private Task<HttpResponseMessage> SendAsync(string url, CancellationToken ct) =>
         http.SendAsync(options.CurrentValue, tenant.Required.Id, Ads, url, ct);
 

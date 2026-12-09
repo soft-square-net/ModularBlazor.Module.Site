@@ -62,6 +62,13 @@ public sealed class AdsInjectionTests
     }
 
     [Fact]
+    public void ThePolicyNamesPrebidServersOriginInConnectSrcOnlyWhenThereIsOne()
+    {
+        AdsInjection.Csp(null, "n").ShouldNotContain("5100");
+        AdsInjection.Csp(null, "n", "http://localhost:5100").ShouldContain("connect-src 'self' https: http://localhost:5100;");
+    }
+
+    [Fact]
     public async Task TheSitesOwnPageGetsTheConfigConsentTagPluginAndSlots()
     {
         Publish();
@@ -69,14 +76,37 @@ public sealed class AdsInjectionTests
         var page = await Get();
 
         var head = page.Body[..page.Body.IndexOf("</head>", StringComparison.Ordinal)];
-        head.ShouldContain("<script type=\"application/json\" id=\"mud-ads-config\">{\"enabled\":true,\"gpt\":{\"networkCode\":\"1234567\"");
-        head.ShouldContain("<script async src=\"https://fundingchoicesmessages.google.com/i/pub-1234567890123456?ers=1\"></script>");
-        head.ShouldContain(Plugin);
+        head.ShouldContain("<script nonce=\"" + NonceOf(page) + "\" type=\"application/json\" id=\"mud-ads-config\">{\"enabled\":true,\"gpt\":{\"networkCode\":\"1234567\"");
+        var nonce = NonceOf(page);
+        head.ShouldContain("<script nonce=\"" + nonce + "\" async src=\"https://fundingchoicesmessages.google.com/i/pub-1234567890123456?ers=1\"></script>");
+        head.ShouldContain(Plugin.Replace("<script", "<script nonce=\"" + nonce + "\""));
         page.Body.ShouldContain("<h1>A headline</h1>" + Top);
         page.Body.ShouldContain("<p>P3</p>" + AdsInjection.Slot("in-1") + "<p>P4</p>");
         page.Body.ShouldContain("<p>P6</p>" + AdsInjection.Slot("in-2") + "<p>P7</p>");
         page.Body.ShouldContain(Anchor + "</body>");
-        page.ContentSecurityPolicy.ShouldBe(AdsInjection.Csp(null));
+        page.ContentSecurityPolicy.ShouldBe(AdsInjection.Csp(null, nonce));
+    }
+
+    /// <summary>The nonce of the page's policy (every script of the page carries it).</summary>
+    private static string NonceOf(SiteResponse page) =>
+        System.Text.RegularExpressions.Regex.Match(page.ContentSecurityPolicy!, "'nonce-([A-Za-z0-9+/=]+)'").Groups[1].Value;
+
+    [Fact]
+    public async Task EveryScriptOfTheSitesOwnPageCarriesTheResponsesNonce()
+    {
+        Publish();
+        var options = new SiteOptions { CacheSeconds = 0 };
+        var formats = new FixedFormats(SiteFormats.Of(SiteFormats.Measure, 10, ["full", "full-skim"]));
+
+        var first = await Get(options: options, formats: formats);
+        var second = await Get(options: options, formats: formats);
+
+        var nonce = NonceOf(first);
+        nonce.Length.ShouldBe(24);
+        NonceOf(second).ShouldNotBe(nonce);
+        var scripts = System.Text.RegularExpressions.Regex.Matches(first.Body, "<script[^>]*>").Select(m => m.Value).ToList();
+        scripts.Count.ShouldBeGreaterThan(3);
+        scripts.ShouldAllBe(tag => tag.Contains("nonce=\"" + nonce + "\""));
     }
 
     [Fact]
@@ -275,26 +305,25 @@ public sealed class AdsInjectionTests
 
         var page = await Get(options: options, formats: formats);
 
-        page.ContentSecurityPolicy.ShouldBe(AdsInjection.Csp(new Uri("https://readers.example/v1/formats/beacon")));
-        page.ContentSecurityPolicy.ShouldContain("connect-src 'self' https://securepubads.g.doubleclick.net");
-        page.ContentSecurityPolicy.ShouldContain(" https://readers.example;");
+        page.ContentSecurityPolicy.ShouldBe(AdsInjection.Csp(new Uri("https://readers.example/v1/formats/beacon"), NonceOf(page)));
+        page.ContentSecurityPolicy.ShouldContain("connect-src 'self' https: https://readers.example;");
         page.Body.ShouldContain("id=\"site-formats\"");
-        page.Body.ShouldContain(Plugin);
+        page.Body.ShouldContain("/site-formats.js");
     }
 
     [Fact]
-    public void TheWidenedPolicyAllowsGptTheConsentToolAndAdFrames()
+    public void TheAdsPolicyIsTheStrictNonceBasedOneGptSupports()
     {
-        var csp = AdsInjection.Csp(null);
+        var csp = AdsInjection.Csp(null, "abc");
 
-        csp.ShouldStartWith("default-src 'none'; script-src 'self' https://securepubads.g.doubleclick.net https://fundingchoicesmessages.google.com");
-        csp.ShouldContain("https://*.doubleclick.net");
-        csp.ShouldContain("https://*.googlesyndication.com");
-        csp.ShouldContain("https://adservice.google.com");
-        csp.ShouldContain("frame-src https://tpc.googlesyndication.com");
+        csp.ShouldContain("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:;");
+        csp.ShouldContain("object-src 'none'");
+        csp.ShouldContain("base-uri 'none'");
+        csp.ShouldContain("connect-src 'self' https:;");
+        csp.ShouldContain("frame-src https:;");
         csp.ShouldContain("img-src 'self' https: data:");
         csp.ShouldContain("style-src 'self' 'unsafe-inline'");
-        csp.ShouldNotContain("script-src 'self' 'unsafe-inline'");
+        csp.ShouldContain("frame-ancestors 'self'");
     }
 
     [Theory]
@@ -307,7 +336,7 @@ public sealed class AdsInjectionTests
 
         var page = await Get(options: new SiteOptions { CacheSeconds = 0, Ads = { PluginUrl = url } });
 
-        page.Body.ShouldContain(Plugin);
+        page.Body.ShouldContain("type=\"module\" src=\"/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js\"></script>");
         page.Body.ShouldNotContain("cdn.example");
         page.Body.ShouldNotContain("alert(1)");
     }

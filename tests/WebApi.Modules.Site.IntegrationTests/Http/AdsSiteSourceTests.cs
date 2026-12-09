@@ -21,11 +21,59 @@ public sealed class AdsSiteSourceTests
         """;
 
     private readonly FakeGateway _gateway = new();
+
+    [Fact]
+    public async Task AForwardedCallKeepsItsMethodHeadersBodyAndTheAnswersCaching()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """{"floorProvider":"ads-server"}""", cacheControl: "public, max-age=300");
+
+        var reply = (await Source().ForwardAsync(new AdsForward("GET", AdsForward.Floors, new Dictionary<string, string> { ["CF-IPCountry"] = "SA" }), Ct))!;
+
+        var request = _gateway.Requests.ShouldHaveSingleItem();
+        request.Method.ShouldBe(HttpMethod.Get);
+        request.RequestUri!.AbsoluteUri.ShouldBe("http://gateway.test/api/ads/public/floors");
+        request.Headers.GetValues("CF-IPCountry").ShouldBe(["SA"]);
+        request.Headers.GetValues("X-Tenant").ShouldBe(["acme"]);
+        (reply.Status, reply.CacheControl).ShouldBe((200, "public, max-age=300"));
+        System.Text.Encoding.UTF8.GetString(reply.Body).ShouldBe("""{"floorProvider":"ads-server"}""");
+
+        _gateway.Requests.Clear();
+        await Source().ForwardAsync(new AdsForward("POST", AdsForward.Analytics, new Dictionary<string, string>(), "{}"u8.ToArray()), Ct);
+        var post = _gateway.Requests.ShouldHaveSingleItem();
+        post.Method.ShouldBe(HttpMethod.Post);
+        post.Content!.Headers.ContentType!.MediaType.ShouldBe("application/json");
+    }
+
+    [Fact]
+    public async Task AForwardedCallToAnAbsentAdsServerIsNullAndAFailureThrows()
+    {
+        var call = new AdsForward("GET", AdsForward.Floors, new Dictionary<string, string>());
+        _gateway.Answer(HttpStatusCode.Unauthorized, "");
+        (await Source().ForwardAsync(call, Ct)).ShouldBeNull();
+        _gateway.Answer(HttpStatusCode.NotFound, "", "text/plain");
+        (await Source().ForwardAsync(call, Ct)).ShouldBeNull();
+        _gateway.Answer(HttpStatusCode.NotFound, """{"detail":"off"}""", "application/problem+json");
+        (await Source().ForwardAsync(call, Ct))!.Status.ShouldBe(404);
+        _gateway.Answer(HttpStatusCode.InternalServerError, "");
+        await Should.ThrowAsync<SiteSourceException>(() => Source().ForwardAsync(call, Ct));
+        await Should.ThrowAsync<ArgumentException>(() => Source().ForwardAsync(new AdsForward("GET", "settings", new Dictionary<string, string>()), Ct));
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private AdsSiteSource Source() =>
         new(new SiteHttpClient(_gateway, TimeSpan.FromSeconds(5)), new TestTenant("acme"),
             new ContentSiteSourceTests.Monitor(new SiteOptions { ApiBaseUrl = "http://gateway.test" }));
+
+    [Fact]
+    public void ThePrebidServersOriginIsTakenFromTheConfig()
+    {
+        AdsPage.Parse("""{"enabled":true,"slots":[],"prebid":{"pbsUrl":"http://localhost:5100/"}}""").PbsOrigin.ShouldBe("http://localhost:5100");
+        AdsPage.Parse("""{"enabled":true,"slots":[],"prebid":{"pbsUrl":"https://pbs.example.com"}}""").PbsOrigin.ShouldBe("https://pbs.example.com");
+        AdsPage.Parse("""{"enabled":true,"slots":[],"prebid":{"pbsUrl":"javascript:alert(1)"}}""").PbsOrigin.ShouldBeNull();
+        AdsPage.Parse("""{"enabled":true,"slots":[],"prebid":{"pbsUrl":"https://u:p@pbs.example.com"}}""").PbsOrigin.ShouldBeNull();
+        AdsPage.Parse("""{"enabled":true,"slots":[]}""").PbsOrigin.ShouldBeNull();
+    }
 
     [Fact]
     public async Task APagesConfigIsReadAnonymouslyForTheTenant()

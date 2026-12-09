@@ -13,6 +13,7 @@ using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 using soft.square.net.WebApi.Modules.Site.IntegrationTests.Data;
 using soft.square.net.WebApi.Modules.Site.UseCases;
+using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
@@ -61,6 +62,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddScoped<SiteSeoReader>();
         services.AddSingleton<IEnvironmentIndexing>(_indexing);
         services.AddScoped<SitePages>();
+        services.AddScoped<IAdsSource, AdsSiteSource>();
         _app = builder.Build();
         new SiteRoutes().AddRoutes(_app.MapGroup("/api/site"));
         await _app.StartAsync(Ct);
@@ -81,6 +83,51 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var request = new HttpRequestMessage(method, "/api/site/web" + path);
         foreach (var (name, value) in headers) request.Headers.TryAddWithoutValidation(name, value);
         return await _client.SendAsync(request, Ct);
+    }
+
+    [Fact]
+    public async Task TheFloorsAreForwardedWithTheCountryHeaderAndKeepTheirCaching()
+    {
+        var response = await Get("/_ads/floors", ("CF-IPCountry", "SA"), ("Cookie", "secret=1"), ("X-Unrelated", "x"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldBe("""{"floorProvider":"ads-server"}""");
+        response.Headers.CacheControl!.MaxAge.ShouldBe(TimeSpan.FromSeconds(300));
+        response.Headers.Vary.ShouldContain("CF-IPCountry");
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        call.Headers["CF-IPCountry"].ShouldBe("SA");
+        call.Headers["X-Tenant"].ShouldBe("acme");
+        call.Headers.ShouldNotContainKey("Cookie");
+        call.Headers.ShouldNotContainKey("X-Unrelated");
+    }
+
+    [Fact]
+    public async Task AnAnalyticsReportIsPostedAsJsonAndALargeOneIsRefused()
+    {
+        var report = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/analytics")
+        {
+            Content = new StringContent("""{"sample":10,"events":[]}""", Encoding.UTF8, "text/plain")
+        };
+        var sent = await _client.SendAsync(report, Ct);
+        sent.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        (call.Method, call.Body).ShouldBe(("POST", """{"sample":10,"events":[]}"""));
+
+        var big = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/analytics") { Content = new StringContent(new string('x', 9000)) };
+        (await _client.SendAsync(big, Ct)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        _gateway.AdsCalls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheAdsServersNoHeaderBiddingAnswerPassesThroughAndOtherPathsAreNotForwarded()
+    {
+        var off = await Get("/_ads/currency.json");
+        off.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await off.Content.ReadAsStringAsync(Ct)).ShouldContain("Header bidding is off");
+
+        var other = await Get("/_ads/settings");
+        other.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        _gateway.AdsCalls.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -312,9 +359,13 @@ public sealed class PublicRouteTests : IAsyncLifetime
     [Fact]
     public async Task TheRouteIsAnonymousAndAnswersOnlyReads()
     {
-        var endpoint = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(s => s.Endpoints).ShouldHaveSingleItem();
-        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().ShouldNotBeNull();
-        endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ShouldBe(["GET", "HEAD"]);
+        var endpoints = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
+        // Every route is anonymous: the site's pages, and the three calls the header-bidding script makes.
+        endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
+        var methods = endpoints.ToDictionary(e => e.RoutePattern.RawText!, e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ToArray());
+        methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics"], ignoreOrder: true);
+        methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD"]);
+        methods["/api/site/web/_ads/analytics"].ShouldBe(["POST"]);
         (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
     }
 
@@ -351,6 +402,9 @@ public sealed class PublicRouteTests : IAsyncLifetime
     {
         public List<string> Paths { get; } = [];
 
+        /// <summary>The calls made to the Ads Server (method, path, headers, body).</summary>
+        public List<(string Method, string Path, Dictionary<string, string> Headers, string Body)> AdsCalls { get; } = [];
+
         /// <summary>Whether Module.Seo is active for the tenant (without it nothing is mapped at its routes).</summary>
         public bool Seo { get; set; }
 
@@ -358,6 +412,21 @@ public sealed class PublicRouteTests : IAsyncLifetime
         {
             var path = request.RequestUri!.PathAndQuery;
             lock (Paths) Paths.Add(path);
+            if (path.StartsWith("/api/ads/public/"))
+            {
+                AdsCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
+                    request.Content is null ? "" : request.Content.ReadAsStringAsync(ct).GetAwaiter().GetResult()));
+                if (path == "/api/ads/public/floors")
+                {
+                    var floors = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"floorProvider":"ads-server"}""", System.Text.Encoding.UTF8, "application/json") };
+                    floors.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromSeconds(300) };
+                    floors.Headers.Vary.Add("CF-IPCountry");
+                    return Task.FromResult(floors);
+                }
+                if (path == "/api/ads/public/analytics") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                if (path == "/api/ads/public/currency.json") return Respond(HttpStatusCode.NotFound, """{"status":404,"detail":"Header bidding is off for this site."}""", "application/problem+json");
+                return Respond(HttpStatusCode.NotFound, "", "text/plain");
+            }
             if (path.StartsWith("/api/seo/site/"))
             {
                 if (!Seo) return Respond(HttpStatusCode.NotFound, "", "text/plain");
