@@ -7,6 +7,7 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases;
+using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -121,6 +122,28 @@ public sealed class FakeSeo : ISiteSeo
     }
 }
 
+/// <summary>The Ads Server as a test sets it: null <see cref="Page"/> is "not active for the tenant". It records what it was asked.</summary>
+public sealed class FakeAds : IAdsSource
+{
+    public AdsPage? Page { get; set; }
+    public AdsFile? AdsTxt { get; set; }
+    public Exception? Failure { get; set; }
+    public List<AdsPageQuery> Queries { get; } = [];
+    public int AdsTxtCalls { get; private set; }
+
+    public Task<AdsPage?> GetPageAsync(AdsPageQuery query, CancellationToken ct)
+    {
+        Queries.Add(query);
+        return Failure is null ? Task.FromResult(Page) : throw Failure;
+    }
+
+    public Task<AdsFile?> GetAdsTxtAsync(CancellationToken ct)
+    {
+        AdsTxtCalls++;
+        return Failure is null ? Task.FromResult(AdsTxt) : throw Failure;
+    }
+}
+
 public sealed class TestTenant(string id = "acme") : ITenantContext
 {
     public TenantInfo? Tenant { get; } = new(id, "Acme News", TenantStatus.Active, ["news.example"], "", "");
@@ -204,7 +227,8 @@ public static class Samples
     /// Without options, the cache is off, so every answer is read.
     /// </summary>
     public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
-        FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null)
+        FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null,
+        IAdsSource? ads = null, AdsMemory? adsMemory = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -214,7 +238,9 @@ public static class Samples
         var reader = new SiteSeoReader(seo ?? new FakeSeo(), cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance),
             state, new TestTenant(), monitor, services, new SeoMemory(), clock, NullLogger<SiteSeoReader>.Instance);
         return new(source, state, new DefaultTemplate(new RichTextSanitizer()), monitor, NullLogger<SitePages>.Instance,
-            formats ?? FixedFormats.Off, reader, appLinks);
+            formats ?? FixedFormats.Off, reader, appLinks,
+            ads is null ? null : new SiteAds(ads, cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(),
+                monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance));
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>

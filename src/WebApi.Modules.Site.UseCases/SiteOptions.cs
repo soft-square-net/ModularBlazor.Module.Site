@@ -63,4 +63,7 @@ public sealed class SiteOptions
 
     /// <summary>Reader formats (<c>Site:Formats:*</c>): the defaults of a tenant Module.Readers sent nothing for, and the beacon.</summary>
     public Formats.FormatOptions Formats { get; set; } = new();
+
+    /// <summary>Display ads on post pages (<c>Site:Ads:*</c>), from the tenant's Ads Server.</summary>
+    public Ads.AdsOptions Ads { get; set; } = new();
 }
