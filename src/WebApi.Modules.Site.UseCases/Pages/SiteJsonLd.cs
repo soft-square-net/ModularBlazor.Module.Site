@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -77,11 +78,21 @@ public static class SiteJsonLd
         ["inLanguage"] = culture, ["publisher"] = new JsonObject { ["@id"] = publisherId }
     };
 
-    /// <summary>The publisher. Module.Seo's publication profile (logo, <c>sameAs</c>, trust pages) is not public yet.</summary>
-    public static JsonObject Publisher(string id, string url, string name) => new()
+    /// <summary>The publisher: its name, address and, when Module.Seo's publication profile has them, its other name, logo and profiles.</summary>
+    public static JsonObject Publisher(string id, string url, string name) => Publisher(new PublisherInfo(id, url, name));
+
+    /// <inheritdoc cref="Publisher(string, string, string)"/>
+    public static JsonObject Publisher(PublisherInfo publisher)
     {
-        ["@context"] = Context, ["@type"] = "NewsMediaOrganization", ["@id"] = id, ["name"] = name, ["url"] = url
-    };
+        var ld = new JsonObject
+        {
+            ["@context"] = Context, ["@type"] = "NewsMediaOrganization", ["@id"] = publisher.Id, ["name"] = publisher.Name, ["url"] = publisher.Url
+        };
+        if (!string.IsNullOrWhiteSpace(publisher.AlternateName)) ld["alternateName"] = publisher.AlternateName;
+        if (JsonLdPage.Logo(publisher.Logo) is { } logo) ld["logo"] = logo;
+        if (JsonLdPage.SameAs(publisher.SameAs) is { } sameAs) ld["sameAs"] = sameAs;
+        return ld;
+    }
 
     /// <summary>A concept or term: typed (<c>Thing</c> when it has no type), with its description and <c>sameAs</c>.</summary>
     public static JsonObject Thing(SiteSubject subject)
@@ -107,7 +118,8 @@ public static class SiteJsonLd
     /// </summary>
     public static string Script(JsonNode ld) =>
         "<script type=\"application/ld+json\">" + ld.ToJsonString(Write).Replace("<", "\\u003c", StringComparison.Ordinal)
-            .Replace(">", "\\u003e", StringComparison.Ordinal).Replace("&", "\\u0026", StringComparison.Ordinal) + "</script>";
+            .Replace(">", "\\u003e", StringComparison.Ordinal).Replace("&", "\\u0026", StringComparison.Ordinal)
+            .Replace("\u2028", "\\u2028", StringComparison.Ordinal).Replace("\u2029", "\\u2029", StringComparison.Ordinal) + "</script>";
 
     private static JsonObject Nested(JsonObject node)
     {

@@ -62,6 +62,34 @@ public sealed class SeoSiteSourceTests
     }
 
     [Fact]
+    public async Task TheProfileOfALanguageIsReadAnonymouslyForTheTenant()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """
+            {"language":"ar","name":"اليومية","alternateName":null,"logo":{"url":"https://cdn.example.com/logo.png","width":512,"height":512},
+             "sameAs":["https://www.wikidata.org/wiki/Q1"]}
+            """);
+
+        var profile = (await Source().GetProfileAsync("ar", Ct))!;
+
+        var request = _gateway.Requests.ShouldHaveSingleItem();
+        request.RequestUri!.AbsoluteUri.ShouldBe("http://gateway.test/api/seo/site/profile.json?language=ar");
+        request.Headers.GetValues("X-Tenant").ShouldBe(["acme"]);
+        request.Headers.Authorization.ShouldBeNull();
+        profile.Name.ShouldBe("اليومية");
+        profile.AlternateName.ShouldBeNull();
+        profile.Logo.ShouldBe(new SeoImage("https://cdn.example.com/logo.png", 512, 512));
+        profile.SameAs.ShouldBe(["https://www.wikidata.org/wiki/Q1"]);
+    }
+
+    [Fact]
+    public async Task AModuleSeoWithNoProfileRouteGivesNoProfile()
+    {
+        _gateway.Answer(HttpStatusCode.NotFound, "", null);
+
+        (await Source().GetProfileAsync("ar", Ct)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task TheRedirectsAreRead()
     {
         _gateway.Answer(HttpStatusCode.OK, """{"items":[{"from":"/old","to":"/ar/news","status":301},{"from":"/gone","to":null,"status":410}]}""");

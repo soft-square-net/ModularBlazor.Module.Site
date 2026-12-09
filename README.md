@@ -38,14 +38,24 @@ per page).
 - **Breadcrumbs** on list pages and on every post page, designed or default: shown (a `nav` after `<body>`) and as
   `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post. The section is also
   written as `articleSection` into each article of a designed page's JSON-LD that has none.
+- **One JSON-LD script per post page**, in the `<head>` of the web page and of the AMP page alike
+  (`<script type="application/ld+json">`; AMP allows it as a non-executable script). The designed article
+  (ContentDesigner / DynamicFields' `PageHead`) and the trail are written as one `@graph` in the place of the article's
+  script; a block that is not JSON stays as it was. The site fills in what the design lacks and never replaces what it
+  has: the `publisher` (`NewsMediaOrganization` with `@id` `{origin}/#publisher`, name, other name, `logo` and `sameAs` from
+  Module.Seo's publication profile in the page's language, `profile.json`), `dateModified` (when the version readers see
+  went live, if not before `datePublished`), `inLanguage`, `articleSection`. A page the site writes itself (no design)
+  gets an `Article` from the post's own headline, summary, address, language and date, with no author or image made up.
+  No `null`, empty string, empty list or empty object is written; letters (Arabic) are written as they are; `<`, `>`, `&`
+  and U+2028/U+2029 are escaped, so no value can end the script.
 - **JSON-LD**: `WebSite` and the publisher (`NewsMediaOrganization`) and an `ItemList` on the home page;
   `CollectionPage` with its `ItemList` on section and tag pages, `about` the concept on a tag page (with its type and
   `sameAs`).
 - `<link rel="alternate">` to the page's RSS and Atom feeds, when Module.Seo is active.
 - The home page links its other languages (`hreflang`, `x-default` to `/`).
 
-Limits: the publisher has a name and address only (Module.Seo's publication profile, with logo and `sameAs`, is not
-public yet); section and tag pages have no `hreflang`, since a term's slug may differ per language; the JSON-LD
+Limits: the publisher's logo and `sameAs` need a Module.Seo that answers `profile.json` (older ones: the publisher is
+the design's own, or the name and address only); section and tag pages have no `hreflang`, since a term's slug may differ per language; the JSON-LD
 shapes mirror DynamicFields.Rendering's `SiteJsonLd` until a release of that package carries them.
 
 ### Module.Seo

@@ -1,0 +1,271 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
+using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
+using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+
+namespace soft.square.net.WebApi.Modules.Site.UnitTests.Pages;
+
+/// <summary>
+/// A page's JSON-LD: one script in the head of the web page and of the AMP page, the article, its trail and its publisher
+/// in one <c>@graph</c>, from the post's real values; safe in a script element; Arabic as it is; nothing empty.
+/// </summary>
+public sealed partial class PostJsonLdTests
+{
+    private static readonly string Ls = ((char)0x2028).ToString();
+    private static readonly string Ps = ((char)0x2029).ToString();
+
+    private readonly FakeSource _source = new();
+    private readonly FakeSeo _seo = new() { Settings = Samples.SeoSettings(amp: true) };
+
+    private Task<SiteResponse> Get(string path) =>
+        Samples.Pages(_source, seo: _seo).GetAsync(new SiteRequest(path, BaseUrl: "https://news.example") { Host = "news.example" },
+            TestContext.Current.CancellationToken);
+
+    private SitePost Arabic() =>
+        _source.Publish(Samples.Post(title: "افتتاح الخط الرابع", path: "/ar/news/الخط-الرابع", language: "ar"));
+
+    private SitePost English() =>
+        _source.Publish(Samples.Post(title: "Fourth line opens", path: "/en/news/fourth-line", language: "en"));
+
+    private static string Design(string article) =>
+        "<!doctype html><html><head><title>t</title><script type=\"application/ld+json\">" + article + "</script></head><body>d</body></html>";
+
+    private static List<string> Scripts(string html) => [.. LdScript().Matches(html).Select(m => m.Groups[1].Value)];
+
+    /// <summary>The page's one JSON-LD script as a list of nodes; fails when the head has none or more.</summary>
+    private static List<JsonElement> Nodes(string html)
+    {
+        var scripts = Scripts(html);
+        scripts.Count.ShouldBe(1);
+        var root = JsonDocument.Parse(scripts[0]).RootElement;
+        root.GetProperty("@context").GetString().ShouldBe("https://schema.org");
+        return [.. root.GetProperty("@graph").EnumerateArray()];
+    }
+
+    private static JsonElement Node(string html, string type) => Nodes(html).Single(n => n.GetProperty("@type").GetString() == type);
+
+    private static string HeadOf(string html) => html[..html.IndexOf("</head>", StringComparison.Ordinal)];
+
+    [Fact]
+    public async Task TheDesignedArticleAndItsTrailAreOneScriptInTheHead()
+    {
+        Arabic();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"افتتاح الخط الرابع\"," +
+            "\"datePublished\":\"2026-11-28T10:30:00+00:00\",\"inLanguage\":\"ar\"}");
+
+        var page = await Get("ar/news/الخط-الرابع");
+
+        Scripts(HeadOf(page.Body)).Count.ShouldBe(1);
+        Scripts(page.Body).Count.ShouldBe(1);
+        Nodes(page.Body).Select(n => n.GetProperty("@type").GetString()).ShouldBe(["NewsArticle", "BreadcrumbList"]);
+    }
+
+    [Fact]
+    public async Task TheAmpPageHasTheSameOneScriptInItsHead()
+    {
+        English();
+        _source.Views[("p1", SiteView.Amp)] = "<!doctype html><html amp><head><meta charset=\"utf-8\"><script async src=\"https://cdn.ampproject.org/v0.js\"></script>" +
+            "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"NewsArticle\",\"headline\":\"Fourth line opens\"}</script>" +
+            "</head><body>amp</body></html>";
+
+        var page = await Get("amp/en/news/fourth-line");
+
+        page.Status.ShouldBe(200);
+        Scripts(HeadOf(page.Body)).Count.ShouldBe(1);
+        Node(page.Body, "NewsArticle").GetProperty("headline").GetString().ShouldBe("Fourth line opens");
+        Node(page.Body, "BreadcrumbList").GetProperty("itemListElement")[1].GetProperty("item").GetString()
+            .ShouldBe("https://news.example/en/news/fourth-line");
+        // Still the AMP page: its runtime script and html amp are as they were.
+        page.Body.ShouldContain("<html amp>");
+        page.Body.ShouldContain("<script async src=\"https://cdn.ampproject.org/v0.js\"></script>");
+    }
+
+    [Fact]
+    public async Task APageTheSiteWritesItselfHasAnArticleFromThePostsOwnValues()
+    {
+        _source.Publish(Samples.Post(title: "Fourth line opens", path: "/en/news/fourth-line", language: "en") with { Summary = "Trains run from today." });
+
+        var page = await Get("en/news/fourth-line");
+
+        var article = Node(page.Body, "Article");
+        article.GetProperty("headline").GetString().ShouldBe("Fourth line opens");
+        article.GetProperty("description").GetString().ShouldBe("Trains run from today.");
+        article.GetProperty("url").GetString().ShouldBe("https://news.example/en/news/fourth-line");
+        article.GetProperty("mainEntityOfPage").GetProperty("@id").GetString().ShouldBe("https://news.example/en/news/fourth-line");
+        article.GetProperty("datePublished").GetString().ShouldBe("2026-11-28T10:30:00+00:00");
+        article.GetProperty("inLanguage").GetString().ShouldBe("en");
+        // What the post does not have is not made up.
+        article.TryGetProperty("author", out _).ShouldBeFalse();
+        article.TryGetProperty("image", out _).ShouldBeFalse();
+        article.TryGetProperty("publisher", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ADesignedArticleHasItsValuesKeptAndThePublisherWithTheLogoFromTheProfile()
+    {
+        English();
+        _seo.Profiles["en"] = new SeoProfile("Daily", "The Daily", new SeoImage("https://cdn.news.example/logo.png", 512, 512),
+            ["https://www.wikidata.org/wiki/Q1", "javascript:alert(1)"]);
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"Own headline\",\"dateModified\":\"2026-12-01T00:00:00+00:00\"," +
+            "\"publisher\":{\"@type\":\"Organization\",\"name\":\"Own Daily\"}}");
+
+        var article = Node((await Get("en/news/fourth-line")).Body, "NewsArticle");
+
+        article.GetProperty("headline").GetString().ShouldBe("Own headline");
+        article.GetProperty("dateModified").GetString().ShouldBe("2026-12-01T00:00:00+00:00"); // the design's value stays
+        var publisher = article.GetProperty("publisher");
+        publisher.GetProperty("name").GetString().ShouldBe("Own Daily");
+        publisher.GetProperty("@type").GetString().ShouldBe("Organization");
+        publisher.GetProperty("@id").GetString().ShouldBe("https://news.example/#publisher");
+        publisher.GetProperty("url").GetString().ShouldBe("https://news.example/");
+        publisher.GetProperty("alternateName").GetString().ShouldBe("The Daily");
+        publisher.GetProperty("logo").GetProperty("url").GetString().ShouldBe("https://cdn.news.example/logo.png");
+        publisher.GetProperty("logo").GetProperty("width").GetInt32().ShouldBe(512);
+        publisher.GetProperty("sameAs").EnumerateArray().Select(s => s.GetString()).ShouldBe(["https://www.wikidata.org/wiki/Q1"]);
+    }
+
+    [Fact]
+    public async Task TheProfileOfThePagesLanguageIsTheOneRead()
+    {
+        Arabic();
+        _seo.Profiles["ar"] = new SeoProfile("اليومية", Logo: new SeoImage("/files/logo-ar.png"));
+        _seo.Profiles["en"] = new SeoProfile("Daily");
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\"}");
+
+        var publisher = Node((await Get("ar/news/الخط-الرابع")).Body, "NewsArticle").GetProperty("publisher");
+
+        publisher.GetProperty("name").GetString().ShouldBe("اليومية");
+        publisher.GetProperty("logo").GetProperty("url").GetString().ShouldBe("https://news.example/files/logo-ar.png"); // a path, made absolute
+        publisher.GetProperty("logo").TryGetProperty("width", out _).ShouldBeFalse(); // size unknown: left out
+        _seo.Calls.ShouldContain("profile ar");
+        _seo.Calls.ShouldNotContain("profile en");
+    }
+
+    [Fact]
+    public async Task WithoutAProfileThePublisherIsLeftToTheDesign()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Own\"}}");
+
+        var publisher = Node((await Get("en/news/fourth-line")).Body, "NewsArticle").GetProperty("publisher");
+
+        publisher.GetProperty("name").GetString().ShouldBe("Own");
+        publisher.TryGetProperty("logo", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DateModifiedIsWhenTheVersionWentLiveUnlessTheArticleHasOneOrWasPublishedLater()
+    {
+        English(); // goes live 2026-11-28 10:30 UTC
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"datePublished\":\"2026-11-20T09:00:00+02:00\"}");
+        Node((await Get("en/news/fourth-line")).Body, "NewsArticle").GetProperty("dateModified").GetString().ShouldBe("2026-11-28T10:30:00+00:00");
+
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"datePublished\":\"2026-12-30T09:00:00+00:00\"}");
+        Node((await Get("en/news/fourth-line")).Body, "NewsArticle").TryGetProperty("dateModified", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ATrailThePageAlreadyHasIsNotWrittenTwice()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@graph\":[{\"@type\":\"NewsArticle\",\"headline\":\"h\"},{\"@type\":\"BreadcrumbList\",\"itemListElement\":[]}]}");
+
+        Nodes((await Get("en/news/fourth-line")).Body).Count(n => n.GetProperty("@type").GetString() == "BreadcrumbList").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ADesignWithNoJsonLdGetsOne()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head><title>t</title></head><body>d</body></html>";
+
+        var page = await Get("en/news/fourth-line");
+
+        Node(page.Body, "BreadcrumbList").GetProperty("itemListElement").GetArrayLength().ShouldBe(2);
+        page.Body.IndexOf("application/ld+json", StringComparison.Ordinal).ShouldBeLessThan(page.Body.IndexOf("</head>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NothingEmptyIsWritten()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"description\":\"\",\"image\":null,\"keywords\":[]," +
+            "\"author\":[{\"@type\":\"Person\",\"name\":\"  \"}],\"about\":{},\"isAccessibleForFree\":false,\"position\":0}");
+
+        var article = Node((await Get("en/news/fourth-line")).Body, "NewsArticle");
+
+        foreach (var name in new[] { "description", "image", "keywords", "author", "about" })
+            article.TryGetProperty(name, out _).ShouldBeFalse(name);
+        article.GetProperty("isAccessibleForFree").GetBoolean().ShouldBeFalse(); // false and 0 are values
+        article.GetProperty("position").GetInt32().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task NoValueCanEndTheScriptAndArabicStaysReadable()
+    {
+        Arabic();
+        var Hostile = "</script><script>alert(1)</script><!-- & > " + Ls + " " + Ps + " \"quote\" \\\\";
+        _source.Views[("p1", SiteView.Page)] = Design(JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["@type"] = "NewsArticle", ["headline"] = "افتتاح الخط الرابع " + Hostile, ["description"] = "وصف عربي: القاهرة، مصر"
+        }));
+
+        var page = await Get("ar/news/الخط-الرابع");
+
+        var script = Scripts(page.Body).Single();
+        script.ShouldNotContain("<"); // no "</script>", no "<!--"
+        script.ShouldNotContain(Ls);
+        script.ShouldNotContain(Ps);
+        script.ShouldContain("افتتاح الخط الرابع"); // real letters, not ا…
+        script.ShouldContain("وصف عربي: القاهرة، مصر");
+        script.ShouldNotContain("\\u0627");
+        var article = Node(page.Body, "NewsArticle");
+        article.GetProperty("headline").GetString().ShouldBe("افتتاح الخط الرابع " + Hostile);
+        // The page around the script is untouched: exactly one script element of ours.
+        page.Body.Split("</script>").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AScriptThatIsNotJsonIsLeftAndTheRestIsStillOneScript()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><head><script type=\"application/ld+json\">{broken</script>" +
+            "<script type=\"application/ld+json\">{\"@type\":\"NewsArticle\",\"headline\":\"h\"}</script></head><body>d</body></html>";
+
+        var page = await Get("en/news/fourth-line");
+
+        Scripts(page.Body).Count.ShouldBe(2);
+        page.Body.ShouldContain("<script type=\"application/ld+json\">{broken</script>");
+        Scripts(page.Body).Count(s => s.Contains("@graph", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheHomePagesPublisherHasTheLogoToo()
+    {
+        _source.Lists[("en", SiteListKind.All, null)] = Samples.List("en", 3);
+        _seo.Profiles["en"] = new SeoProfile("Daily", Logo: new SeoImage("https://cdn.news.example/logo.png", 600, 60), SameAs: ["https://x.com/daily"]);
+
+        var page = await Samples.Pages(_source, seo: _seo)
+            .GetAsync(new SiteRequest("en/", BaseUrl: "https://news.example") { Host = "news.example" }, TestContext.Current.CancellationToken);
+
+        var publisher = Node(page.Body, "NewsMediaOrganization");
+        publisher.GetProperty("@id").GetString().ShouldBe("https://news.example/#publisher");
+        publisher.GetProperty("logo").GetProperty("url").GetString().ShouldBe("https://cdn.news.example/logo.png");
+        publisher.GetProperty("sameAs")[0].GetString().ShouldBe("https://x.com/daily");
+        Node(page.Body, "WebSite").GetProperty("publisher").GetProperty("@id").GetString().ShouldBe("https://news.example/#publisher");
+    }
+
+    [Fact]
+    public async Task AnOlderModuleSeoWithNoProfileAnswerStillGivesTheArticleAndTrail()
+    {
+        English();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\"}");
+        _seo.Failure = null;
+
+        (await Get("en/news/fourth-line")).Status.ShouldBe(200);
+    }
+
+    [GeneratedRegex("<script type=\"application/ld\\+json\">(.*?)</script>", RegexOptions.Singleline)]
+    private static partial Regex LdScript();
+}

@@ -18,6 +18,12 @@ public interface ISiteSeo
     Task<SeoHead?> GetHeadAsync(SeoHeadQuery query, CancellationToken ct);
 
     /// <summary>
+    /// <c>GET profile.json?language=</c>: the publication's name, logo and profiles in a language, for the <c>publisher</c> of
+    /// the JSON-LD; null when Module.Seo is not active, or (an older Module.Seo) has no such answer.
+    /// </summary>
+    Task<SeoProfile?> GetProfileAsync(string language, CancellationToken ct) => Task.FromResult<SeoProfile?>(null);
+
+    /// <summary>
     /// <c>GET {path}</c> (a crawl file: <c>robots.txt</c>, a sitemap, a feed…) as Module.Seo answers it: 200, its own 404 or
     /// 503. Null when Module.Seo is not active.
     /// </summary>
@@ -50,3 +56,9 @@ public sealed record SeoHead(string Title, string? Description, bool NoIndex, st
 
 /// <summary>A crawl file as Module.Seo answered it.</summary>
 public sealed record SeoFile(int Status, string? ContentType, string Body, string? CacheControl);
+
+/// <summary>An image of the publication profile: its address (as Module.Seo keeps it) and, when known, its size.</summary>
+public sealed record SeoImage(string Url, int? Width = null, int? Height = null);
+
+/// <summary>The publication in one language (Module.Seo's <c>profile.json</c>): every part is optional.</summary>
+public sealed record SeoProfile(string? Name = null, string? AlternateName = null, SeoImage? Logo = null, IReadOnlyList<string>? SameAs = null);

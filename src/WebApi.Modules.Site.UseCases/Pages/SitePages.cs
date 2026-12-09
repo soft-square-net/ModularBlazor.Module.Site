@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -349,7 +350,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var jsonLd = kind == SiteListKind.All
             ? SiteJsonLd.Graph(
                 SiteJsonLd.WebSite(homeUrl, siteName, language, urls.Origin(null) + "/#publisher"),
-                SiteJsonLd.Publisher(urls.Origin(null) + "/#publisher", urls.Origin(null) + "/", siteName),
+                SiteJsonLd.Publisher(PublisherInfo.Of(urls.Origin(null), await seo.ProfileAsync(settings, language, ct), siteName)
+                    ?? new PublisherInfo(urls.Origin(null) + "/#publisher", urls.Origin(null) + "/", siteName)),
                 itemList)
             : SiteJsonLd.CollectionPage(
                 new CollectionPageInfo(canonical, name + suffix, list.Subject?.Description, language,
@@ -513,10 +515,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             : null;
         string html;
         string? csp = null;
+        JsonObject? ownArticle = null;
         if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
             html = PageInjection.WithAmpLink(designed, ampLink);
         else
         {
+            // The site's own page has no designed article: its JSON-LD is written from the post's own values.
+            ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture);
             html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls));
             csp = amp ? DefaultTemplate.AmpCsp
                 : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
@@ -525,9 +530,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         html = PageInjection.LocalizeKeywordLinks(html, settings.TagPrefix, settings.LanguageOf(language));
         var text = SiteText.For(culture);
         var (shown, written) = await PostCrumbsAsync(post, language, canonical, urls, ct);
-        // The trail's section (Home › Section › Post) is the article's section.
-        if (shown.Count == 3) html = PageInjection.WithArticleSection(html, shown[1].Name);
-        html = PageInjection.InHead(html, SiteJsonLd.Script(SiteJsonLd.BreadcrumbList(written)));
+        // One JSON-LD script in the head, web page and AMP page alike: the designed article, the trail (Home › Section › Post;
+        // its section is the article's section) and the publisher with the publication's logo, as one @graph.
+        var publisher = PublisherInfo.Of(urls.Origin(null), await seo.ProfileAsync(settings, language, ct), fallbackName: null);
+        html = JsonLdPage.Apply(html, new PostJsonLd(written, shown.Count == 3 ? shown[1].Name : null, post.PublishedAt, publisher, language, ownArticle));
         // AMP pages allow no inline style: no visible trail or ribbon there.
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
         if (!settings.Indexable)

@@ -95,6 +95,8 @@ public sealed class FakeSeo : ISiteSeo
     public List<SeoRedirect> Redirects { get; } = [];
     public Dictionary<string, SeoFile> Files { get; } = [];
     public Func<SeoHeadQuery, SeoHead?> Head { get; set; } = Samples.Head;
+    /// <summary>profile.json by language; none: Module.Seo has no profile answer.</summary>
+    public Dictionary<string, SeoProfile> Profiles { get; } = [];
     public Exception? Failure { get; set; }
     public List<string> Calls { get; } = [];
 
@@ -105,6 +107,9 @@ public sealed class FakeSeo : ISiteSeo
 
     public Task<SeoHead?> GetHeadAsync(SeoHeadQuery query, CancellationToken ct) =>
         Answer($"head {query.Page} {query.Language} {query.PageNumber} {query.Name} {query.Concept}", () => Settings is null ? null : Head(query));
+
+    public Task<SeoProfile?> GetProfileAsync(string language, CancellationToken ct) =>
+        Answer($"profile {language}", () => Settings is null ? null : Profiles.GetValueOrDefault(language));
 
     public Task<SeoFile?> GetFileAsync(string path, CancellationToken ct) =>
         Answer($"file {path}", () => Settings is null ? null : Files.GetValueOrDefault(path) ?? new SeoFile(404, null, "", null));

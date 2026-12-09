@@ -26,6 +26,8 @@ public sealed class SeoSiteSource(SiteHttpClient http, ITenantContext tenant, IO
 
     private sealed record RedirectsWire(List<SeoRedirect>? Items);
 
+    private sealed record ProfileWire(string? Name, string? AlternateName, SeoImage? Logo, List<string>? SameAs);
+
     private sealed record HeadWire(string? Title, string? Description, bool Noindex, string? NoindexReason);
 
     public async Task<SeoSettings?> GetSettingsAsync(CancellationToken ct)
@@ -47,6 +49,11 @@ public sealed class SeoSiteSource(SiteHttpClient http, ITenantContext tenant, IO
             ? new SeoHead(head.Title!, head.Description, head.Noindex, head.NoindexReason)
             : null;
     }
+
+    public async Task<SeoProfile?> GetProfileAsync(string language, CancellationToken ct) =>
+        await ReadAsync<ProfileWire>($"{Root}profile.json?language={Uri.EscapeDataString(language)}", ct) is { } p
+            ? new SeoProfile(p.Name, p.AlternateName, p.Logo, p.SameAs)
+            : null;
 
     public async Task<SeoFile?> GetFileAsync(string path, CancellationToken ct)
     {

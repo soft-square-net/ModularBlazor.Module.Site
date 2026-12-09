@@ -49,6 +49,8 @@ public sealed class SiteSeoReader(ISiteSeo seo, SiteCache cache, ICacheStamps st
     IOptionsMonitor<SiteOptions> options, IServiceProvider services, SeoMemory memory, TimeProvider clock,
     ILogger<SiteSeoReader> log)
 {
+    private const char Sep = (char)10;
+
     private SiteSettings? _settings;
 
     /// <summary>The host's indexable flag. A host without it (an older platform) counts as not indexable, as in Module.Seo.</summary>
@@ -112,6 +114,26 @@ public sealed class SiteSeoReader(ISiteSeo seo, SiteCache cache, ICacheStamps st
         catch (SiteSourceException e)
         {
             log.LogWarning(e, "Module.Seo's head of a {Page} page of tenant {Tenant} could not be read", query.Page, tenant.Required.Id);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The publication's profile in a language (name, logo, profiles), for the JSON-LD's publisher; null without Module.Seo,
+    /// or (logged) when it cannot answer: the page then writes the publisher it has.
+    /// </summary>
+    public async Task<SeoProfile?> ProfileAsync(SiteSettings settings, string language, CancellationToken ct)
+    {
+        if (settings.Seo != SeoState.Active) return null;
+        try
+        {
+            return await CachedAsync($"profile{Sep}{settings.Version}{Sep}{language}", stamped: false,
+                p => p is null ? 0 : (p.Name?.Length ?? 0) + (p.Logo?.Url.Length ?? 0) + 64,
+                () => seo.GetProfileAsync(language, CancellationToken.None), ct);
+        }
+        catch (SiteSourceException e)
+        {
+            log.LogWarning(e, "Module.Seo's profile in {Language} of tenant {Tenant} could not be read", language, tenant.Required.Id);
             return null;
         }
     }
