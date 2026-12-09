@@ -33,7 +33,8 @@ public static class PublicPage
             Scheme = SiteBaseUrl.RequestScheme(http.Request),
             Query = query is { Length: > 0 and <= 2048 } && !query.Any(char.IsControl) ? query : null,
             Page = http.Request.Query["page"] is [{ } pageNumber] ? pageNumber : http.Request.Query.ContainsKey("page") ? "" : null,
-            SiteName = tenant.Required.Name
+            SiteName = tenant.Required.Name,
+            Token = http.Request.Query["token"] is [{ Length: <= 512 } token] ? token : null
         };
         var page = await pages.GetAsync(request, ct);
         return new PublicResult(page, options.CurrentValue.BrowserCacheSeconds);
