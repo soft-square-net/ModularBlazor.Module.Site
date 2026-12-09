@@ -48,8 +48,40 @@ public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<
 /// <summary>The Ads Server's answer to a forwarded call, with the headers that say how to cache it.</summary>
 public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary);
 
-/// <summary>What the Ads Server is asked for a post's page: its public id, section term (if any) and language.</summary>
-public sealed record AdsPageQuery(string PublicId, string? Section, string Language);
+/// <summary>
+/// What the Ads Server is asked for a post's page: its public id, section term (if any), language and the post's tags (the
+/// Ads Server builds the bidders' contextual signals from them).
+/// </summary>
+public sealed record AdsPageQuery(string PublicId, string? Section, string Language)
+{
+    public const int MaxTags = 10;
+    public const int MaxTagLength = 40;
+
+    /// <summary>The post's tags, as <see cref="Clean"/> leaves them; none by default.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>At most <see cref="MaxTags"/> tags: trimmed, empty ones and case-insensitive duplicates dropped, each cut to <see cref="MaxTagLength"/> characters.</summary>
+    public static IReadOnlyList<string> Clean(IEnumerable<string?> tags)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (var raw in tags)
+        {
+            var tag = raw?.Trim();
+            if (string.IsNullOrEmpty(tag)) continue;
+            if (tag.Length > MaxTagLength)
+            {
+                // Never cut a surrogate pair in half.
+                var length = char.IsHighSurrogate(tag[MaxTagLength - 1]) ? MaxTagLength - 1 : MaxTagLength;
+                tag = tag[..length].TrimEnd();
+            }
+            if (tag.Length == 0 || !seen.Add(tag)) continue;
+            result.Add(tag);
+            if (result.Count == MaxTags) break;
+        }
+        return result;
+    }
+}
 
 /// <summary>The site's <c>ads.txt</c> as the Ads Server answered it.</summary>
 public sealed record AdsFile(int Status, string? ContentType, string Body, string? CacheControl);

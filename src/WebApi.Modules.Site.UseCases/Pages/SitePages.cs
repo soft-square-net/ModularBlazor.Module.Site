@@ -551,7 +551,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
         if (!amp && ads is not null
-            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language), ct) is { Page: { } adsPage })
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language)
+                { Tags = AdsPageQuery.Clean(PageInjection.KeywordTags(html, settings.TagPrefix)) }, ct) is { Page: { } adsPage })
         {
             // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
             // on each of its scripts. A new nonce each time changes the body, so these pages get no 304 (pages are sent with

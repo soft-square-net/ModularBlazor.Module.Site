@@ -106,6 +106,18 @@ public sealed class AdsSiteSourceTests
     }
 
     [Fact]
+    public async Task TheTagsAreRepeatedEncodedQueryValues()
+    {
+        _gateway.Answer(HttpStatusCode.OK, Config);
+
+        await Source().GetPageAsync(new AdsPageQuery("abc123", "34", "ar") { Tags = ["القاهرة", "Metro & Co", "a+b"] }, Ct);
+
+        _gateway.Requests.ShouldHaveSingleItem().RequestUri!.AbsoluteUri.ShouldBe(
+            "http://gateway.test/api/ads/public/page?post=abc123&section=34&lang=ar"
+            + "&tags=%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9&tags=Metro%20%26%20Co&tags=a%2Bb");
+    }
+
+    [Fact]
     public async Task TheAdsServersNotFoundProblemIsAPageWithoutAds()
     {
         _gateway.Answer(HttpStatusCode.NotFound, """{"title":"Not Found","status":404,"detail":"No ads: post off"}""", "application/problem+json");
