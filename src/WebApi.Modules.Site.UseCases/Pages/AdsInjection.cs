@@ -48,17 +48,48 @@ public static partial class AdsInjection
     public static string Slot(string id) =>
         "<div class=\"mud-ad\" data-mud=\"ad-slot\" data-ad-id=\"" + WebUtility.HtmlEncode(id) + "\"></div>";
 
+    /// <summary>
+    /// A slot's placeholder. A slot the design placed (<see cref="AdsSlot.Placed"/>) also keeps its room in the first paint: the
+    /// heights as variables (<c>--mud-ad-reserve-m</c> on phones, <c>-d</c> from 768 px up; <see cref="ReserveCss"/> reads them) and the design's
+    /// own <c>data-mb-*</c> attributes (<paramref name="extra"/>: hidden, span, order …). A rule's slot is exactly <see cref="Slot(string)"/>.
+    /// </summary>
+    public static string Slot(AdsSlot slot, string extra = "")
+    {
+        if (!slot.Placed) return Slot(slot.Id);
+        var room = slot.Type != AdsSlot.MobileAnchor && slot.Reserve is { } r
+            ? " style=\"--mud-ad-reserve-m:" + r.Mobile + "px;--mud-ad-reserve-d:" + r.Desktop + "px\" data-ad-reserve=\""
+              + (r.Mobile > 0 ? "m" : "") + (r.Desktop > 0 ? "d" : "") + "\""
+            : "";
+        return "<div class=\"mud-ad\" data-mud=\"ad-slot\" data-ad-id=\"" + WebUtility.HtmlEncode(slot.Id) + "\"" + room + extra + "></div>";
+    }
+
+    /// <summary>
+    /// The first paint's room for placed slots, in the head (the plugin's own styles arrive with its script): the same rules as
+    /// MudTail's slot styles. A slot with no height on a device class (<c>data-ad-reserve</c> without that letter) takes no room there.
+    /// </summary>
+    public const string ReserveCss =
+        ".mud-ad[data-ad-reserve]{--mud-ad-reserve:var(--mud-ad-reserve-m,0px);min-block-size:calc(var(--mud-ad-reserve) + var(--mud-ad-label-size,1.25rem))}"
+        + "@media(min-width:768px){.mud-ad[data-ad-reserve]{--mud-ad-reserve:var(--mud-ad-reserve-d,0px)}"
+        + ".mud-ad[data-ad-reserve=\"m\"]{display:none}}"
+        + "@media(max-width:767.98px){.mud-ad[data-ad-reserve=\"d\"]{display:none}}";
+
     /// <param name="designed">A designed page (ContentDesigner's), not the site's own template.</param>
     /// <param name="pluginUrl">The plugin's address on the site (<see cref="AdsOptions.PluginUrl"/>); another value is ignored.</param>
     /// <param name="nonce">The response's nonce, written on every script of the page; null for a page without a policy.</param>
     public static string Apply(string html, AdsPage ads, bool designed, string? pluginUrl, string? nonce = null)
     {
-        if (!ads.Enabled || ads.Slots.Count == 0) return html;
+        if (!ads.Enabled || ads.Slots.Count == 0) return AdsMarkers.Strip(html);
+        // The design wins per kind: a kind the design placed (and the Ads Server accepted) is not added from the rules too. The
+        // Ads Server already leaves those out; an older one that does not know "placed" has none placed, so the rules stand.
+        var designedKinds = ads.Slots.Where(s => s.Placed).Select(s => s.Type).ToHashSet(StringComparer.Ordinal);
+        var rules = ads.Slots.Where(s => !s.Placed && !designedKinds.Contains(s.Type)).ToList();
+        // The design's markers become placeholders where they stand; the others (rejected, unknown) are gone.
+        html = AdsMarkers.Resolve(html, ads.Slots);
         // In-article first: the paragraphs are counted before any other slot is placed.
-        html = InArticle(html, ads.Slots.Where(s => s.Type == AdsSlot.InArticle && s.After is >= 1).ToList());
-        if (ads.Slots.FirstOrDefault(s => s.Type == AdsSlot.TopBanner) is { } top)
+        html = InArticle(html, ads.Slots.Where(s => s.Type == AdsSlot.InArticle && s.After is >= 1 && (s.Placed || rules.Contains(s))).ToList());
+        if (rules.FirstOrDefault(s => s.Type == AdsSlot.TopBanner) is { } top)
             html = designed ? AfterCrumbs(html, Slot(top.Id)) : AfterHeading(html, Slot(top.Id));
-        if (ads.Slots.FirstOrDefault(s => s.Type == AdsSlot.MobileAnchor) is { } anchor)
+        if (rules.FirstOrDefault(s => s.Type == AdsSlot.MobileAnchor) is { } anchor)
             html = BeforeBodyEnd(html, Slot(anchor.Id));
         html = PageInjection.InHead(html, Head(ads, pluginUrl));
         return nonce is null ? html : ScriptTag().Replace(html, "<script nonce=\"" + nonce + "\"");
@@ -68,6 +99,7 @@ public static partial class AdsInjection
     {
         var plugin = IsSitePath(pluginUrl) ? pluginUrl! : AdsOptions.DefaultPluginUrl;
         return "<link rel=\"preconnect\" href=\"https://securepubads.g.doubleclick.net\">"
+               + (ads.Slots.Any(s => s.Placed && s.Type != AdsSlot.MobileAnchor && s.Reserve is not null) ? "<style>" + ReserveCss + "</style>" : "")
                + "<script type=\"application/json\" id=\"mud-ads-config\">" + ads.Config + "</script>"
                + (ads.CmpPublisherId is { } pub
                    ? "<script async src=\"https://fundingchoicesmessages.google.com/i/" + pub + "?ers=1\"></script>"
@@ -96,7 +128,7 @@ public static partial class AdsInjection
         // Never after the last paragraph; one slot per paragraph; from the end, so the earlier positions hold.
         var placed = slots.Where(s => s.After < ends.Count).GroupBy(s => s.After!.Value).Select(g => g.First())
             .OrderByDescending(s => s.After).ToList();
-        foreach (var slot in placed) html = html.Insert(ends[slot.After!.Value - 1], Slot(slot.Id));
+        foreach (var slot in placed) html = html.Insert(ends[slot.After!.Value - 1], Slot(slot));
         return html;
     }
 

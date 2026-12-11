@@ -22,7 +22,8 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
     {
         var url = $"{Root}page?post={Uri.EscapeDataString(query.PublicId)}"
                   + (string.IsNullOrEmpty(query.Section) ? "" : "&section=" + Uri.EscapeDataString(query.Section))
-                  + $"&lang={Uri.EscapeDataString(query.Language)}";
+                  + $"&lang={Uri.EscapeDataString(query.Language)}"
+                  + string.Concat((query.Placed ?? []).Select(p => "&placed=" + Uri.EscapeDataString(p)));
         using var response = await SendAsync(url, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         if (response.StatusCode == HttpStatusCode.NotFound) return IsProblem(response) ? AdsPage.None : null;
