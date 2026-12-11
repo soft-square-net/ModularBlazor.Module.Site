@@ -14,7 +14,7 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 /// <item><c>top-banner</c>: after the article's <c>&lt;h1&gt;</c> on the site's own page; on a designed page, after the
 /// breadcrumbs at the start of the body;</item>
 /// <item><c>in-article</c>: after the <c>after</c>-th paragraph (<c>&lt;p&gt;…&lt;/p&gt;</c>) of the page's first
-/// <c>&lt;article&gt;</c> (the site's own date line and summary not counted), never after its last one (and never before
+/// <c>&lt;article&gt;</c> (the page's own summary, byline and date lines not counted), never after its last one (and never before
 /// its first); as many as the config has;</item>
 /// <item><c>mobile-anchor</c>: before <c>&lt;/body&gt;</c>.</item>
 /// </list>
@@ -157,8 +157,11 @@ public static partial class AdsInjection
     [GeneratedRegex(@"<p\b([^>]*)>.*?</p>", RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Paragraph();
 
-    /// <summary>The default template's date line and summary (<c>class="meta"</c>, <c>class="summary"</c>).</summary>
-    [GeneratedRegex(@"^\s+class=""(meta|summary)""$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    /// <summary>
+    /// The page's own lines, not the story's paragraphs: the default template's date line and summary (<c>class="meta"</c>,
+    /// <c>class="summary"</c>) and a designed page's property lines (summary, byline, date: <c>data-mb-prop="…"</c>).
+    /// </summary>
+    [GeneratedRegex(@"^\s+(class=""(meta|summary)""|data-mb-prop=""[^""]*"")$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex OwnParagraph();
 
     [GeneratedRegex(@"<article\b[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
