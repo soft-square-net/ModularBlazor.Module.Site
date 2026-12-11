@@ -443,8 +443,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// <summary>
     /// A post's page in one of the site's formats, for the page's script to swap in: the post's own address with
     /// <c>?format=</c>. Not indexed, and its canonical link is the post's page (whatever the render carried: one robots meta,
-    /// one canonical). Standard (<c>full</c>) is the post's own page: a redirect there. A key the site does not allow, or a
-    /// display the post's kind does not have, is 404.
+    /// one canonical). Standard (<c>full</c>) is the post's own page: a redirect there. A key the site does not allow is 404;
+    /// a display the post's kind does not have is 204 (no content: the script keeps the post's own page).
     /// </summary>
     private async Task<SiteResponse> VariantAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string path,
         CancellationToken ct)
@@ -465,7 +465,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 if (post is null) return NotFound(request, lang);
                 var culture = CultureOf(post);
-                if (await source.GetFormatAsync(post.PublicId, culture, key, ct) is not { } html) return NotFound(request, lang);
+                // The post's kind has no such display: nothing to swap in. 204, not 404: the page's script asks for the formats it
+                // scores best, and a failing request on every page is noise in the reader's console and in monitoring.
+                if (await source.GetFormatAsync(post.PublicId, culture, key, ct) is not { } html)
+                    return new SiteResponse(204, null, "", SiteCaching.Page, NoIndex: true);
                 var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
                 var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
                 var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
@@ -549,6 +552,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 && await source.GetViewAsync(post.PublicId, culture, device, ct) is { } own)
                 designed = own.Html;
             html = PageInjection.WithAmpLink(designed, ampLink);
+            // The lead image holds its place before it loads (no layout shift of the text under it).
+            if (!amp) html = PageInjection.WithLeadImageSpace(html);
         }
         else
         {

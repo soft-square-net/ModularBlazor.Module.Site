@@ -277,7 +277,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         await Get(path + "?format=full-skim");
         _gateway.Paths.Count(p => p.Contains("display=full-skim")).ShouldBe(1);
 
-        (await Get(path + "?format=full-listen")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // the starter layout came back
+        (await Get(path + "?format=full-listen")).StatusCode.ShouldBe(HttpStatusCode.NoContent); // the starter layout came back: no such format for this post, and no failing request
         (await Get(path + "?format=full-photo-story")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // not allowed
         (await Get(path + "?format=card")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var standard = await Get(path + "?format=full&lang=ar");
