@@ -82,6 +82,6 @@ public static partial class AdsMarkers
     private static partial Regex Part();
 
     /// <summary>The design's per-view attributes, <c>data-mb-…="value"</c> (hidden, span, order …): letters, digits, <c>-</c> and a safe value.</summary>
-    [GeneratedRegex(@"(?<=\s)data-mb-[a-z0-9-]+=""[A-Za-z0-9_ .:,%/-]*""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<=\s)data-mb-(?!template=)[a-z0-9-]+=""[A-Za-z0-9_ .:,%/-]*""", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DesignAttribute();
 }
