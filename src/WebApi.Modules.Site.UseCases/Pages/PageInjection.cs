@@ -122,7 +122,111 @@ public static partial class PageInjection
         "font:600 .85rem/1.4 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;text-align:center;padding:.3rem .75rem\">" +
         Encode(text.Staging) + "</div>";
 
+    /// <summary>The box a lead image without a known size holds until it loads (its own ratio takes over then).</summary>
+    public const string LeadImageFallbackStyle = "aspect-ratio:auto 16/9;width:100%;height:auto";
+
+    /// <summary>
+    /// The page's lead image (the renderer's <c>data-df-role="lead-image"</c> <c>&lt;img&gt;</c>) reserves its space, so the
+    /// text under it does not jump when it loads. An image that already has <c>width</c> or <c>height</c> is left alone.
+    /// Otherwise its size is the one the page's own JSON-LD gives for the same file (an <c>ImageObject</c> with
+    /// <c>url</c>, <c>width</c> and <c>height</c>: the renderer writes it from Storage's image info); with none, a 16:9 box
+    /// (<see cref="LeadImageFallbackStyle"/>). Only the first lead image of a web page; the AMP page's <c>amp-img</c> is
+    /// responsive already.
+    /// </summary>
+    public static string WithLeadImageSpace(string html)
+    {
+        if (!html.Contains("lead-image", StringComparison.Ordinal)) return html;
+        var tag = LeadImg().Match(html);
+        if (!tag.Success) return html;
+        var attributes = tag.Value;
+        if (Dimension().IsMatch(attributes)) return html;
+
+        string add;
+        var size = LeadImageSize(html, SrcOf(attributes));
+        if (size is { } s) add = $" width=\"{s.Width}\" height=\"{s.Height}\"";
+        else add = "";
+        var style = size is null ? LeadImageFallbackStyle : "max-width:100%;height:auto";
+        var open = attributes[..^1].TrimEnd('/', ' ');
+        var selfClosing = attributes.EndsWith("/>", StringComparison.Ordinal);
+        var existing = StyleAttribute().Match(open);
+        string rebuilt;
+        if (existing.Success)
+            rebuilt = open.Remove(existing.Index, existing.Length)
+                      + add + " style=\"" + style + ";" + existing.Groups[1].Value.Trim().TrimEnd(';') + "\"";
+        else rebuilt = open + add + " style=\"" + style + "\"";
+        rebuilt += selfClosing ? " />" : ">";
+        return html.Remove(tag.Index, tag.Length).Insert(tag.Index, rebuilt);
+    }
+
+    private static string? SrcOf(string imgTag) => ImgSrc().Match(imgTag) is { Success: true } m ? WebUtility.HtmlDecode(m.Groups[1].Value) : null;
+
+    /// <summary>The size the head's JSON-LD gives the image at <paramref name="src"/> (compared by path), or null.</summary>
+    private static (int Width, int Height)? LeadImageSize(string html, string? src)
+    {
+        if (src is null) return null;
+        var wanted = PathOf(src);
+        foreach (Match script in LdScript().Matches(html))
+        {
+            JsonNode? root;
+            try { root = JsonNode.Parse(script.Groups[1].Value); }
+            catch (System.Text.Json.JsonException) { continue; }
+            if (Find(root, wanted, 0) is { } found) return found;
+        }
+        return null;
+    }
+
+    private static (int, int)? Find(JsonNode? node, string wanted, int depth)
+    {
+        if (depth > 12) return null;
+        switch (node)
+        {
+            case JsonObject o:
+                if (o["url"] is JsonValue u && u.TryGetValue<string>(out var url) && PathOf(url) == wanted
+                    && Positive(o["width"]) is { } w && Positive(o["height"]) is { } h)
+                    return (w, h);
+                foreach (var (_, child) in o)
+                    if (Find(child, wanted, depth + 1) is { } inner) return inner;
+                return null;
+            case JsonArray a:
+                foreach (var child in a)
+                    if (Find(child, wanted, depth + 1) is { } inner) return inner;
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    private static int? Positive(JsonNode? node)
+    {
+        if (node is not JsonValue v) return null;
+        if (v.TryGetValue<int>(out var i)) return i > 0 ? i : null;
+        if (v.TryGetValue<double>(out var d) && d >= 1 && d <= int.MaxValue && d == Math.Floor(d)) return (int)d;
+        if (v.TryGetValue<string>(out var s) && int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0) return n;
+        return null;
+    }
+
+    /// <summary>An address without its scheme, host, query and fragment.</summary>
+    private static string PathOf(string address)
+    {
+        var end = address.IndexOfAny(['?', '#']);
+        if (end >= 0) address = address[..end];
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") return uri.AbsolutePath;
+        return address.StartsWith("//", StringComparison.Ordinal) && Uri.TryCreate("https:" + address, UriKind.Absolute, out var rel) ? rel.AbsolutePath : address;
+    }
+
     private static string Encode(string value) => WebUtility.HtmlEncode(value);
+
+    [GeneratedRegex(@"<img\b[^>]*\bdata-df-role\s*=\s*[""']lead-image[""'][^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LeadImg();
+
+    [GeneratedRegex(@"\s(?:width|height)\s*=", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Dimension();
+
+    [GeneratedRegex(@"\ssrc\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ImgSrc();
+
+    [GeneratedRegex(@"\sstyle\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StyleAttribute();
 
     [GeneratedRegex(@"<a\s[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Anchor();
