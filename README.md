@@ -111,6 +111,16 @@ checked with the AMP validator.
 The post's language is the one Content resolved its address in. Its other translations' addresses are its
 `hreflang` alternates, and the default template links them in a language switcher.
 
+## Pages per view
+
+A design can have a page for each view (the renderer's `X-Design-Outputs` is not `responsive`). The address stays the same for every device (dynamic serving, no `m.` addresses, one canonical link):
+
+- The view comes from the client hint `Sec-CH-UA-Mobile` (`?1`: Mobile). A tablet's or desktop's user agent tells Tablet from Desktop, and stands in for the hint where it is absent. Nothing known: Desktop. Pages answer `Accept-CH: Sec-CH-UA-Mobile`.
+- Site first asks for the page without `view` (a responsive page, or the base Mobile page). Only when the design has per-view outputs and the device is Tablet or Desktop does it ask again with `view=tablet|desktop`. A responsive design costs one request, and its pages send no extra `Vary`.
+- A page that depends on the device sends `Vary: Sec-CH-UA-Mobile, User-Agent`.
+- Each view is its own entry in the cache; a `contentdesigner.design-*` event renews the stamp and so retires them all.
+- The AMP page keeps its own address and does not depend on the device.
+
 ## Reader formats
 
 A **format** is another arrangement of the same post: a page display of the post's kind in DynamicFields, `full`

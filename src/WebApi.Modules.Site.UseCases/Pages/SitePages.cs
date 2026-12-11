@@ -34,6 +34,9 @@ public sealed record SiteRequest(string Path, string? Lang = null, string? Accep
     /// <summary>The tenant's name: the site's name when Module.Seo gives none.</summary>
     public string? SiteName { get; init; }
 
+    /// <summary>The device the reader's browser says it is (client hints, then the user agent); a post's web page is shown in this view.</summary>
+    public SiteView Device { get; init; } = SiteView.Desktop;
+
     /// <summary>The <c>?token=</c> of a newsletter page (the link of a mail), at most 512 characters.</summary>
     public string? Token { get; init; }
 }
@@ -56,7 +59,7 @@ public enum SiteCaching
 /// <param name="CacheControl">The <c>Cache-Control</c> Module.Seo gave a crawl file, instead of <paramref name="Caching"/>'s.</param>
 public sealed record SiteResponse(int Status, string? ContentType, string Body, SiteCaching Caching,
     string? Location = null, string? ContentSecurityPolicy = null, bool VariesByLanguage = false, bool NoIndex = false,
-    string? CacheControl = null)
+    string? CacheControl = null, bool VariesByView = false)
 {
     public const string Html = "text/html; charset=utf-8";
 }
@@ -431,7 +434,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 // Taken down between the two answers.
                 if (post is null) return NotFound(request, lang);
-                return await RenderAsync(post, path, SiteView.Page, settings, urls, ct);
+                return await RenderAsync(post, path, request.Device, settings, urls, ct);
             default:
                 return NotFound(request, lang);
         }
@@ -521,6 +524,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     {
         var culture = CultureOf(post);
         var amp = view == SiteView.Amp;
+        var device = view;
+        if (!amp) view = SiteView.Page;
         var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
         var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
         var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
@@ -534,8 +539,17 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         string html;
         string? csp = null;
         JsonObject? ownArticle = null;
-        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
+        var perView = false;
+        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designedPage)
+        {
+            var designed = designedPage.Html;
+            perView = !amp && designedPage.PerView; // AMP has its own address and does not depend on the device
+            // A page for each view: the page asked without a view is the base (mobile) one. Another device asks for its own.
+            if (perView && device is SiteView.Tablet or SiteView.Desktop
+                && await source.GetViewAsync(post.PublicId, culture, device, ct) is { } own)
+                designed = own.Html;
             html = PageInjection.WithAmpLink(designed, ampLink);
+        }
         else
         {
             // The site's own page has no designed article: its JSON-LD is written from the post's own values.
@@ -571,7 +585,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
             if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
         }
-        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp, VariesByView: perView);
     }
 
     /// <summary>The post in each of its languages, then <c>x-default</c> (its own language's), when it has more than one.</summary>

@@ -134,10 +134,11 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         return await ReadAsync<PostWire>(Content, url, ct) is { } post ? Post(post) : null;
     }
 
-    public async Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct)
+    public async Task<SiteDesignPage?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct)
     {
         if (!SiteAddress.IsPublicId(publicId)) return null;
-        var url = $"api/contentdesigner/render/{Uri.EscapeDataString(publicId)}{(view == SiteView.Amp ? "/amp" : "")}?culture={Uri.EscapeDataString(culture)}";
+        var url = $"api/contentdesigner/render/{Uri.EscapeDataString(publicId)}{(view == SiteView.Amp ? "/amp" : "")}?culture={Uri.EscapeDataString(culture)}"
+                  + view switch { SiteView.Mobile => "&view=mobile", SiteView.Tablet => "&view=tablet", SiteView.Desktop => "&view=desktop", _ => "" };
         using var response = await SendAsync(Designer, url, ct);
         // No published design for the post, or no ContentDesigner at all (nothing is mapped at the route: a 404, or the
         // platform's 401 for an unmapped /api route; ContentDesigner's render itself is anonymous).
@@ -145,7 +146,10 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         if (response.StatusCode != HttpStatusCode.OK) throw Failure(Designer, response);
         if (response.Content.Headers.ContentType?.MediaType is not "text/html") throw Unexpected(Designer, "something that is not an HTML page");
         var html = await response.Content.ReadAsStringAsync(ct);
-        return html.Length > 0 ? html : throw Unexpected(Designer, "an empty page");
+        if (html.Length == 0) throw Unexpected(Designer, "an empty page");
+        // "responsive" (or no header, an older renderer): one page for every device. Anything else: a page for each view.
+        var outputs = response.Headers.TryGetValues("X-Design-Outputs", out var values) ? string.Join(',', values).Trim() : "";
+        return new SiteDesignPage(html, outputs.Length > 0 && !outputs.Equals("responsive", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

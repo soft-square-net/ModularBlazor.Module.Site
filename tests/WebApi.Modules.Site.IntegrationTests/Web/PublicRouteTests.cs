@@ -211,6 +211,52 @@ public sealed class PublicRouteTests : IAsyncLifetime
         (await again.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
     }
 
+    private static readonly string DesignedPath = "/news/local/" + Uri.EscapeDataString("مرحبا");
+    private const string Iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
+    private const string Windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
+
+    [Fact]
+    public async Task AResponsiveDesignAsksForOneViewlessPageAndDoesNotVary()
+    {
+        _gateway.DesignOutputs = "responsive";
+
+        var phone = await Get(DesignedPath, ("Sec-CH-UA-Mobile", "?1"));
+        var desktop = await Get(DesignedPath, ("User-Agent", Windows));
+
+        foreach (var response in new[] { phone, desktop })
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            response.Headers.GetValues("Accept-CH").ShouldBe(["Sec-CH-UA-Mobile"]);
+            response.Headers.Vary.ShouldNotContain("Sec-CH-UA-Mobile");
+            response.Headers.Vary.ShouldNotContain("User-Agent");
+            (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("design:page");
+        }
+        // One request to the renderer for both devices: the second came from Site's cache.
+        _gateway.Paths.Where(p => p.StartsWith("/api/contentdesigner/render/")).ShouldBe(["/api/contentdesigner/render/p1?culture=ar"]);
+    }
+
+    [Theory]
+    [InlineData("?1", Iphone, "design:page", 1)] // the base page, no second request
+    [InlineData("?0", Windows, "design:desktop", 2)]
+    [InlineData(null, Windows, "design:desktop", 2)]
+    [InlineData(null, Iphone, "design:page", 1)]
+    public async Task APerViewDesignIsPickedByDeviceOnOneUrlAndVaries(string? hint, string userAgent, string expected, int renderCalls)
+    {
+        _gateway.DesignOutputs = "mobile,desktop";
+        var headers = new List<(string, string)> { ("User-Agent", userAgent) };
+        if (hint is not null) headers.Add(("Sec-CH-UA-Mobile", hint));
+
+        var response = await Get(DesignedPath, [.. headers]);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain(expected);
+        response.Headers.Vary.ShouldContain("Sec-CH-UA-Mobile");
+        response.Headers.Vary.ShouldContain("User-Agent");
+        response.Headers.GetValues("Accept-CH").ShouldBe(["Sec-CH-UA-Mobile"]);
+        _gateway.Paths.Where(p => p.StartsWith("/api/contentdesigner/render/")).Count().ShouldBe(renderCalls);
+        if (renderCalls == 2) _gateway.Paths.ShouldContain("/api/contentdesigner/render/p1?culture=ar&view=desktop");
+    }
+
     [Fact]
     public async Task AFormatIsServedNotIndexedAndOnlyWhenThePostsKindHasIt()
     {
@@ -471,6 +517,9 @@ public sealed class PublicRouteTests : IAsyncLifetime
         /// <summary>The calls made to the Ads Server (method, path, headers, body).</summary>
         public List<(string Method, string Path, Dictionary<string, string> Headers, string Body)> AdsCalls { get; } = [];
 
+        /// <summary>ContentDesigner's <c>X-Design-Outputs</c> for post p1's design; null: it has no design.</summary>
+        public string? DesignOutputs { get; set; }
+
         /// <summary>Whether Module.Seo is active for the tenant (without it nothing is mapped at its routes).</summary>
         public bool Seo { get; set; }
 
@@ -478,6 +527,16 @@ public sealed class PublicRouteTests : IAsyncLifetime
         {
             var path = request.RequestUri!.PathAndQuery;
             lock (Paths) Paths.Add(path);
+            if (path.StartsWith("/api/contentdesigner/render/p1") && DesignOutputs is not null)
+            {
+                var view = path.Contains("view=desktop") ? "desktop" : "page";
+                var designed = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"<!doctype html><html lang=\"ar\"><head><title>t</title></head><body>design:{view}</body></html>", System.Text.Encoding.UTF8, "text/html")
+                };
+                designed.Headers.TryAddWithoutValidation("X-Design-Outputs", DesignOutputs);
+                return Task.FromResult(designed);
+            }
             if (path.StartsWith("/api/audience/public/"))
             {
                 AudienceCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
