@@ -178,6 +178,22 @@ public sealed class AdsInjectionTests
     }
 
     [Fact]
+    public async Task ADesignedPagesPropertyLinesAreNotParagraphsOfTheStory()
+    {
+        var post = Publish();
+        // The summary, byline and date are <p data-mb-prop="…"> lines of the designed page; "after paragraph 3" means the story's.
+        _source.Views[(post.PublicId, SiteView.Page)] =
+            "<!doctype html><html><head><title>t</title></head><body><article><h1>T</h1><p data-mb-prop=\"description\">d</p>"
+            + "<p data-mb-prop=\"author\">a</p><p data-mb-prop=\"datePublished\">t</p>"
+            + "<div data-mb-block=\"block.paragraph\"><p>1</p><p>2</p><p>3</p><p>4</p></div></article></body></html>";
+
+        var page = await Get();
+
+        page.Body.ShouldContain("<p>3</p>" + AdsInjection.Slot("in-1") + "<p>4</p>");
+        page.Body.ShouldNotContain("<p data-mb-prop=\"datePublished\">t</p>" + AdsInjection.Slot("in-1"));
+    }
+
+    [Fact]
     public async Task ADesignedPageWithoutAnArticleGetsNoInArticleSlots()
     {
         var post = Publish();
