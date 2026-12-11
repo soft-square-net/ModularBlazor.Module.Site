@@ -575,8 +575,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
+        // A designed page may hold ad markers (the design's Ad slot blocks): the Ads Server is asked for those slots too, and
+        // the markers become placeholders or go; a page with none takes today's path with nothing added.
+        var marked = !amp && AdsMarkers.Has(html);
         if (!amp && ads is not null
-            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language), ct) is { Page: { } adsPage })
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language, marked ? AdsMarkers.Placed(html) : null), ct) is { Page: { } adsPage })
         {
             // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
             // on each of its scripts. A new nonce each time changes the body, so these pages get no 304 (pages are sent with
@@ -584,7 +587,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             var nonce = csp is null ? null : AdsInjection.NewNonce();
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
             if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
+            foreach (var rejected in adsPage.Rejected ?? [])
+                log.LogInformation("The Ads Server did not accept the ad slot {Place} of post {PublicId}: {Reason}", rejected.Place, post.PublicId, rejected.Reason);
         }
+        else if (marked) html = AdsMarkers.Strip(html); // no ads for this page: no marker stays for crawlers
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp, VariesByView: perView);
     }
 

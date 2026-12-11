@@ -49,7 +49,9 @@ public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<
 public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary);
 
 /// <summary>What the Ads Server is asked for a post's page: its public id, section term (if any) and language.</summary>
-public sealed record AdsPageQuery(string PublicId, string? Section, string Language);
+/// <param name="Placed">The slots the page's design placed (<c>code@place</c> with an optional <c>~after</c>, at most 12): sent as
+/// <c>placed=</c>, and part of the cache key. Null or empty for a page without ad markers (today's request, unchanged).</param>
+public sealed record AdsPageQuery(string PublicId, string? Section, string Language, IReadOnlyList<string>? Placed = null);
 
 /// <summary>The site's <c>ads.txt</c> as the Ads Server answered it.</summary>
 public sealed record AdsFile(int Status, string? ContentType, string Body, string? CacheControl);
@@ -67,12 +69,21 @@ public enum AdsState
 
 /// <summary>A slot of the page config: where Site puts its placeholder (MudTail's <c>ads</c> plugin fills it).</summary>
 /// <param name="After">In-article slots: after this many paragraphs of the article.</param>
-public sealed record AdsSlot(string Id, string Type, int? After)
+/// <param name="Placed">A slot the design placed (<c>placed: true</c>): its placeholder goes where the design's marker is
+/// (<see cref="Pages.AdsMarkers"/>), not where a rule puts it.</param>
+/// <param name="Reserve">The room to keep in the first paint, in pixels, on phones and from 768 px up (null: none known).</param>
+public sealed record AdsSlot(string Id, string Type, int? After, bool Placed = false, AdsReserve? Reserve = null)
 {
     public const string TopBanner = "top-banner";
     public const string InArticle = "in-article";
     public const string MobileAnchor = "mobile-anchor";
 }
+
+/// <summary>A slot's reserved height (0–1000 px) on phones and on wider screens.</summary>
+public sealed record AdsReserve(int Mobile, int Desktop);
+
+/// <summary>A placed slot the Ads Server did not accept, and why (<c>unknown-slot</c>, <c>limit</c>, <c>duplicate</c>, <c>kind-limit</c>, <c>in-article-max</c>).</summary>
+public sealed record AdsRejection(string Place, string Reason);
 
 /// <summary>
 /// The Ads Server's config of one page (README "Ads", the contract with the Ads Server and MudTail's plugin): whether the
@@ -81,7 +92,8 @@ public sealed record AdsSlot(string Id, string Type, int? After)
 /// <param name="Config">The whole config as JSON, escaped for HTML (no <c>&lt;</c>, <c>&gt;</c> or <c>&amp;</c>), for the page.</param>
 /// <param name="CmpPublisherId">The AdSense publisher id (<c>pub-…</c>) of Google's consent tool; null: no consent tag.</param>
 /// <param name="PbsOrigin">Our Prebid Server's origin (<c>prebid.pbsUrl</c> of the config, scheme and authority); null: no header bidding there.</param>
-public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<AdsSlot> Slots, string? CmpPublisherId, string? PbsOrigin = null)
+public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<AdsSlot> Slots, string? CmpPublisherId, string? PbsOrigin = null,
+    IReadOnlyList<AdsRejection>? Rejected = null)
 {
     /// <summary>A page without ads.</summary>
     public static readonly AdsPage None = new(false, "{}", [], null);
@@ -103,8 +115,16 @@ public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<
             {
                 if (Text(item["id"]) is not { } id || !SafeId().IsMatch(id) || Text(item["type"]) is not { } type) continue;
                 int? after = item["after"] is JsonValue a && a.TryGetValue<int>(out var n) ? n : null;
-                slots.Add(new AdsSlot(id, type, after));
+                var placed = item["placed"] is JsonValue pv && pv.TryGetValue<bool>(out var pb) && pb;
+                AdsReserve? reserve = item["reserve"] is JsonObject r && Number(r["mobile"]) is { } rm && Number(r["desktop"]) is { } rd
+                    ? new AdsReserve(Math.Clamp(rm, 0, 1000), Math.Clamp(rd, 0, 1000)) : null;
+                slots.Add(new AdsSlot(id, type, after, placed, reserve));
             }
+        var rejected = new List<AdsRejection>();
+        if (config["rejected"] is JsonArray rejections)
+            foreach (var item in rejections.OfType<JsonObject>())
+                if (Text(item["place"]) is { } place && SafeId().IsMatch(place) && Text(item["reason"]) is { } reason)
+                    rejected.Add(new AdsRejection(place, reason));
         string? publisher = null;
         if (config["cmp"] is JsonObject cmp && Text(cmp["kind"]) == "google" && Text(cmp["publisherId"]) is { } pub
             && Publisher().Match(pub) is { Success: true } m)
@@ -113,8 +133,10 @@ public sealed partial record AdsPage(bool Enabled, string Config, IReadOnlyList<
         if (config["prebid"] is JsonObject prebid && Text(prebid["pbsUrl"]) is { } url && Uri.TryCreate(url, UriKind.Absolute, out var pbsUri)
             && pbsUri.Scheme is "http" or "https" && pbsUri.UserInfo.Length == 0)
             pbs = pbsUri.GetLeftPart(UriPartial.Authority);
-        return new AdsPage(enabled, config.ToJsonString(Html), slots, publisher, pbs);
+        return new AdsPage(enabled, config.ToJsonString(Html), slots, publisher, pbs, rejected);
     }
+
+    private static int? Number(JsonNode? node) => node is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
