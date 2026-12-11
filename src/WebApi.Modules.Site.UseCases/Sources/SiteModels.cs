@@ -48,12 +48,22 @@ public sealed record SitePost(string PublicId, string Title, DateTimeOffset Publ
     public string? CategoryId { get; init; }
 }
 
-/// <summary>Which designed view of a post.</summary>
+/// <summary>
+/// Which designed view of a post. <see cref="Page"/> is the web page asked without a view: the responsive page, or the
+/// base (mobile) page of a design with a page for each view. <see cref="Mobile"/>, <see cref="Tablet"/> and
+/// <see cref="Desktop"/> are asked only of a design that has per-view outputs.
+/// </summary>
 public enum SiteView
 {
     Page,
-    Amp
+    Amp,
+    Mobile,
+    Tablet,
+    Desktop
 }
+
+/// <summary>A designed page and whether the design has a page for each view (the renderer's <c>X-Design-Outputs</c> is not <c>responsive</c>).</summary>
+public sealed record SiteDesignPage(string Html, bool PerView = false);
 
 /// <summary>An address of a published post in one language (null: the post has one address for every language).</summary>
 public sealed record SiteLink(string? Culture, string Path);

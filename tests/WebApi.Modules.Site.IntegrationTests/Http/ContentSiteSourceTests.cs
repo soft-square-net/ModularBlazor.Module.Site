@@ -115,8 +115,38 @@ public sealed class ContentSiteSourceTests
     {
         _gateway.Answer(HttpStatusCode.OK, "<!doctype html>x", "text/html");
 
-        (await Source().GetViewAsync("p1", "ar", view, Ct)).ShouldBe("<!doctype html>x");
+        var page = (await Source().GetViewAsync("p1", "ar", view, Ct))!;
+        page.Html.ShouldBe("<!doctype html>x");
+        page.PerView.ShouldBeFalse();
         _gateway.Requests.ShouldHaveSingleItem().RequestUri!.AbsoluteUri.ShouldBe(url);
+    }
+
+    [Theory]
+    [InlineData("responsive", false)]
+    [InlineData("Responsive", false)]
+    [InlineData("mobile,desktop", true)]
+    [InlineData("mobile,tablet,desktop", true)]
+    public async Task TheDesignsOutputsSayWhetherItHasAPageForEachView(string outputs, bool perView)
+    {
+        _gateway.Answer(HttpStatusCode.OK, "<!doctype html>x", "text/html");
+        _gateway.Outputs = outputs;
+
+        (await Source().GetViewAsync("p1", "ar", SiteView.Page, Ct))!.PerView.ShouldBe(perView);
+    }
+
+    [Theory]
+    [InlineData(SiteView.Mobile, "mobile")]
+    [InlineData(SiteView.Tablet, "tablet")]
+    [InlineData(SiteView.Desktop, "desktop")]
+    public async Task ADeviceViewIsAskedWithItsViewParameter(SiteView view, string name)
+    {
+        _gateway.Answer(HttpStatusCode.OK, "<!doctype html>x", "text/html");
+        _gateway.Outputs = "mobile,desktop";
+
+        await Source().GetViewAsync("p1", "ar", view, Ct);
+
+        _gateway.Requests.ShouldHaveSingleItem().RequestUri!.AbsoluteUri
+            .ShouldBe($"http://gateway.test/api/contentdesigner/render/p1?culture=ar&view={name}");
     }
 
     [Theory]
@@ -243,6 +273,9 @@ public sealed class ContentSiteSourceTests
         public List<HttpRequestMessage> Requests { get; } = [];
         public Exception? Failure { get; set; }
 
+        /// <summary>The <c>X-Design-Outputs</c> of the answer; none when null.</summary>
+        public string? Outputs { get; set; }
+
         public void Answer(HttpStatusCode status, string body, string? contentType = "application/json", string? cacheControl = null) =>
             _answer = (status, body, contentType, cacheControl);
 
@@ -253,6 +286,7 @@ public sealed class ContentSiteSourceTests
             var content = new ByteArrayContent(Encoding.UTF8.GetBytes(_answer.Body));
             if (_answer.ContentType is not null) content.Headers.TryAddWithoutValidation("Content-Type", _answer.ContentType + "; charset=utf-8");
             var response = new HttpResponseMessage(_answer.Status) { Content = content, RequestMessage = request };
+            if (Outputs is not null) response.Headers.TryAddWithoutValidation("X-Design-Outputs", Outputs);
             if (_answer.CacheControl is not null) response.Headers.TryAddWithoutValidation("Cache-Control", _answer.CacheControl);
             return Task.FromResult(response);
         }

@@ -73,6 +73,33 @@ public sealed class CachingTests : IDisposable
     }
 
     [Fact]
+    public async Task EachViewOfAPostIsItsOwnEntryAndANewStampRetiresThemAll()
+    {
+        _source.Views[("p1", SiteView.Page)] = "mobile";
+        _source.Views[("p1", SiteView.Tablet)] = "tablet";
+        _source.Views[("p1", SiteView.Desktop)] = "desktop";
+        _source.PerView.Add("p1");
+
+        foreach (var view in new[] { SiteView.Page, SiteView.Tablet, SiteView.Desktop })
+            (await Request().GetViewAsync("p1", "en", view, Ct))!.Html.ShouldBe(view switch { SiteView.Page => "mobile", SiteView.Tablet => "tablet", _ => "desktop" });
+        // Kept apart, and each kept: asking again reads nothing.
+        (await Request().GetViewAsync("p1", "en", SiteView.Desktop, Ct))!.Html.ShouldBe("desktop");
+        (await Request().GetViewAsync("p1", "en", SiteView.Tablet, Ct))!.Html.ShouldBe("tablet");
+        Asked("Page p1 en").ShouldBe(1);
+        Asked("Tablet p1 en").ShouldBe(1);
+        Asked("Desktop p1 en").ShouldBe(1);
+
+        // design-published: the stamp is renewed, and every view is read again once it is seen.
+        await _state.RenewStampAsync(Ct);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        foreach (var view in new[] { SiteView.Page, SiteView.Tablet, SiteView.Desktop })
+            await Request().GetViewAsync("p1", "en", view, Ct);
+        Asked("Page p1 en").ShouldBe(2);
+        Asked("Tablet p1 en").ShouldBe(2);
+        Asked("Desktop p1 en").ShouldBe(2);
+    }
+
+    [Fact]
     public async Task TheStampIsReadOnceInItsInterval()
     {
         for (var i = 0; i < 5; i++) await Request().ResolveAsync("/news/x", null, Ct);

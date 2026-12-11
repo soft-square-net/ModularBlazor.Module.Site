@@ -33,6 +33,7 @@ public static class PublicPage
             Scheme = SiteBaseUrl.RequestScheme(http.Request),
             Query = query is { Length: > 0 and <= 2048 } && !query.Any(char.IsControl) ? query : null,
             Page = http.Request.Query["page"] is [{ } pageNumber] ? pageNumber : http.Request.Query.ContainsKey("page") ? "" : null,
+            Device = DeviceViews.Pick(http.Request.Headers["Sec-CH-UA-Mobile"].ToString(), http.Request.Headers.UserAgent.ToString()),
             SiteName = tenant.Required.Name,
             Token = http.Request.Query["token"] is [{ Length: <= 512 } token] ? token : null
         };
@@ -62,7 +63,12 @@ public sealed class PublicResult(SiteResponse page, int browserCacheSeconds) : I
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
         if (page.ContentSecurityPolicy is { } csp) headers.ContentSecurityPolicy = csp;
-        if (page.VariesByLanguage) headers.Vary = "Accept-Language";
+        // Pages may depend on the browser's device: ask for the hint, and tell caches when the page does depend on it.
+        if (page.ContentType == SiteResponse.Html) headers["Accept-CH"] = DeviceViews.AcceptClientHints;
+        var vary = new List<string>();
+        if (page.VariesByLanguage) vary.Add("Accept-Language");
+        if (page.VariesByView) vary.Add(DeviceViews.Vary);
+        if (vary.Count > 0) headers.Vary = string.Join(", ", vary);
         if (page.NoIndex) headers["X-Robots-Tag"] = "noindex";
         // The platform names the request's culture here, which is not the page's language: only a page names one, its own.
         headers.Remove("Content-Language");

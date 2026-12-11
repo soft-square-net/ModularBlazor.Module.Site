@@ -48,10 +48,14 @@ public sealed class FakeSource : ISiteSource
         return Task.FromResult(Posts.GetValueOrDefault((publicId, culture)));
     }
 
-    public Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct)
+    /// <summary>The posts whose design has a page for each view (the renderer's <c>X-Design-Outputs</c> is not <c>responsive</c>).</summary>
+    public HashSet<string> PerView { get; } = [];
+
+    public Task<SiteDesignPage?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct)
     {
         Record($"{view} {publicId} {culture}");
-        return ViewFailure is null ? Task.FromResult(Views.GetValueOrDefault((publicId, view))) : throw ViewFailure;
+        if (ViewFailure is not null) throw ViewFailure;
+        return Task.FromResult(Views.TryGetValue((publicId, view), out var html) ? new SiteDesignPage(html, PerView.Contains(publicId)) : null);
     }
 
     public Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct)
