@@ -110,13 +110,41 @@ public sealed class AdsInjectionTests
     }
 
     [Fact]
+    public async Task TheAdsServerIsAskedForTheTagsTheDesignedPageLinksTo()
+    {
+        var post = Publish(category: "12-34");
+        _source.Views[(post.PublicId, SiteView.Page)] = "<html><head></head><body><article><h1>T</h1>"
+            + "<p><a href=\"/tags/metro\" class=\"keyword-link\" data-concept-id=\"1\">Metro</a> and "
+            + "<a class=\"keyword-link\" href=\"/tags/cairo\"><b>Cairo</b> &amp; Giza</a> and "
+            + "<a href=\"/tags/metro\" class=\"keyword-link\">metro</a> and "
+            + "<a href=\"https://www.wikidata.org/wiki/Q1\" class=\"keyword-link\">Wikidata</a> and "
+            + "<a href=\"/tags/plain\">not a keyword</a> and <a href=\"/tags/النيل\" class=\"keyword-link\">النيل</a></p></article></body></html>";
+
+        await Get();
+
+        _ads.Queries.ShouldHaveSingleItem().Tags.ShouldBe(["Metro", "Cairo & Giza", "النيل"]);
+    }
+
+    [Fact]
+    public async Task APageWithoutKeywordLinksAsksWithoutTags()
+    {
+        Publish();
+
+        await Get();
+
+        _ads.Queries.ShouldHaveSingleItem().Tags.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task TheAdsServerIsAskedForThePostItsSectionAndLanguage()
     {
         Publish(category: "12-34");
 
         await Get();
 
-        _ads.Queries.ShouldBe([new AdsPageQuery("p1", "34", "en")]);
+        var query = _ads.Queries.ShouldHaveSingleItem();
+        (query.PublicId, query.Section, query.Language).ShouldBe(("p1", "34", "en"));
+        query.Tags.ShouldBeEmpty();
     }
 
     [Fact]

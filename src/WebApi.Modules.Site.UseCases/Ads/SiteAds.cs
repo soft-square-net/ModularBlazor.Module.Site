@@ -69,10 +69,10 @@ public sealed class SiteAds(IAdsSource ads, SiteCache cache, ITenantContext tena
         if (!options.CurrentValue.Ads.Enabled) return AdsAnswer.Absent;
         var tenantId = tenant.Required.Id;
         // The values come from the post (its public id, term and language), checked before this: no control characters.
-        // A page whose design placed slots has its own answer per list (the Ads Server's answer differs); the markers' values
-        // were checked (letters, digits, - and _, one @ and one ~) before they got here, so none holds the separator.
-        var key = $"{query.PublicId}{Sep}{query.Section}{Sep}{query.Language}"
-                  + (query.Placed is { Count: > 0 } placed ? Sep + string.Join(',', placed) : "");
+        // The post's tags are part of it (an edit changes the contextual signals), and so are the slots the design placed:
+        // the markers' values were checked before they got here, so none holds the separator.
+        var key = $"{query.PublicId}{Sep}{query.Section}{Sep}{query.Language}{Sep}{string.Join(Sep, query.Tags)}"
+                  + (query.Placed is { Count: > 0 } placed ? $"{Sep}placed={string.Join(',', placed)}" : "");
         var now = clock.GetUtcNow();
         if (!memory.IsFailing(tenantId, now))
         {

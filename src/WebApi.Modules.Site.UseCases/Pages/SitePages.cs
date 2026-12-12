@@ -584,7 +584,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // the markers become placeholders or go; a page with none takes today's path with nothing added.
         var marked = !amp && AdsMarkers.Has(html);
         if (!amp && ads is not null
-            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language, marked ? AdsMarkers.Placed(html) : null), ct) is { Page: { } adsPage })
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language, marked ? AdsMarkers.Placed(html) : null)
+                { Tags = AdsPageQuery.Clean(PageInjection.KeywordTags(html, settings.TagPrefix)) }, ct) is { Page: { } adsPage })
         {
             // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
             // on each of its scripts. A new nonce each time changes the body, so these pages get no 304 (pages are sent with
