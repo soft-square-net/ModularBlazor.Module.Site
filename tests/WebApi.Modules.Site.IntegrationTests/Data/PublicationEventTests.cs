@@ -53,6 +53,9 @@ public sealed class PublicationEventTests : IDisposable
         seen.Add((await Read("p1")).Stamp).ShouldBeTrue();
         await Deliver("contentdesigner.design-published.v1", new { publicId = "p1", version = 1 });
         seen.Add((await Read("p1")).Stamp).ShouldBeTrue();
+        // The additive `outputs` of a design with a page for each view changes nothing about the eviction: one stamp retires every view.
+        await Deliver("contentdesigner.design-published.v1", new { publicId = "p1", version = 2, outputs = new[] { "mobile", "desktop" } });
+        seen.Add((await Read("p1")).Stamp).ShouldBeTrue();
 
         // Another tenant's stamp is its own.
         (await Read("p1", "globex")).Stamp.ShouldBe(Guid.Empty);

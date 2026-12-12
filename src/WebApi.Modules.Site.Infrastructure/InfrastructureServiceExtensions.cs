@@ -4,6 +4,7 @@ using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
+using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -42,6 +43,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IAdsSource, AdsSiteSource>();
         services.AddSingleton<AdsMemory>();
         services.AddScoped<SiteAds>();
+        // The Audience service (newsletter sign-up): its wording and the calls the sign-up pages make. Not cached.
+        services.AddScoped<IAudienceSource, AudienceSiteSource>();
         return services;
     }
 }

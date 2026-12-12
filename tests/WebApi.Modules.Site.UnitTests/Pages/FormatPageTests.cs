@@ -116,7 +116,8 @@ public sealed class FormatPageTests
             + "<link rel=\"canonical\" href=\"https://news.example/news/a-headline\"></head><body>skim</body></html>");
         _source.Calls.ShouldContain("format p1 ar full-skim");
 
-        (await Get("news/a-headline", "full-visual")).Status.ShouldBe(404); // the kind has no such display
+        var none = await Get("news/a-headline", "full-visual"); // the kind has no such display: nothing to swap in, not a failing request
+        (none.Status, none.Body, none.ContentType).ShouldBe((204, "", null));
         (await Get("news/a-headline", "full-listen")).Status.ShouldBe(404); // not one of the site's formats
         (await Get("news/a-headline", "Full-Skim")).Status.ShouldBe(404);
         (await Get("news/never", "full-skim")).Status.ShouldBe(404);

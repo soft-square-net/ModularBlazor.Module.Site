@@ -18,9 +18,10 @@ public sealed class CachingSiteSource(ISiteSource source, SiteCache cache, ICach
         CachedAsync<SitePost?>("post", culture, publicId, p => Size(p!),
             token => source.GetPostAsync(publicId, culture, token), ct);
 
-    public Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct) =>
-        CachedAsync<string?>(view == SiteView.Amp ? "amp" : "view", culture, publicId, html => html!.Length,
-            token => source.GetViewAsync(publicId, culture, view, token), ct);
+    /// <summary>Each view is its own entry (<c>view</c>, <c>view:desktop</c>, <c>amp</c>); a new stamp retires them all.</summary>
+    public Task<SiteDesignPage?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct) =>
+        CachedAsync<SiteDesignPage?>(view switch { SiteView.Amp => "amp", SiteView.Page => "view", _ => "view:" + view.ToString().ToLowerInvariant() },
+            culture, publicId, page => page!.Html.Length, token => source.GetViewAsync(publicId, culture, view, token), ct);
 
     /// <summary>The format is part of the key (the request's key is checked before this: no line break).</summary>
     public Task<string?> GetFormatAsync(string publicId, string culture, string format, CancellationToken ct) =>

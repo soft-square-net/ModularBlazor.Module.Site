@@ -66,4 +66,7 @@ public sealed class SiteOptions
 
     /// <summary>Display ads on post pages (<c>Site:Ads:*</c>), from the tenant's Ads Server.</summary>
     public Ads.AdsOptions Ads { get; set; } = new();
+
+    /// <summary>The newsletter sign-up pages and their calls to the Audience service (off by default).</summary>
+    public Audience.AudienceOptions Audience { get; set; } = new();
 }

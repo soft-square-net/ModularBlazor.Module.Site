@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
+using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -32,6 +33,12 @@ public sealed record SiteRequest(string Path, string? Lang = null, string? Accep
 
     /// <summary>The tenant's name: the site's name when Module.Seo gives none.</summary>
     public string? SiteName { get; init; }
+
+    /// <summary>The device the reader's browser says it is (client hints, then the user agent); a post's web page is shown in this view.</summary>
+    public SiteView Device { get; init; } = SiteView.Desktop;
+
+    /// <summary>The <c>?token=</c> of a newsletter page (the link of a mail), at most 512 characters.</summary>
+    public string? Token { get; init; }
 }
 
 /// <summary>How a browser or a CDN may keep an answer.</summary>
@@ -52,7 +59,7 @@ public enum SiteCaching
 /// <param name="CacheControl">The <c>Cache-Control</c> Module.Seo gave a crawl file, instead of <paramref name="Caching"/>'s.</param>
 public sealed record SiteResponse(int Status, string? ContentType, string Body, SiteCaching Caching,
     string? Location = null, string? ContentSecurityPolicy = null, bool VariesByLanguage = false, bool NoIndex = false,
-    string? CacheControl = null)
+    string? CacheControl = null, bool VariesByView = false)
 {
     public const string Html = "text/html; charset=utf-8";
 }
@@ -79,7 +86,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
-    IAppLinkFiles? appLinks = null, SiteAds? ads = null)
+    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -131,6 +138,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             return manual.Status == 410
                 ? Gone(request, lang)
                 : new SiteResponse(manual.Status, null, "", SiteCaching.Revalidate, Location: RedirectTable.Location(manual.To!));
+
+        // The newsletter pages, with or without a language folder (/newsletter, /ar/newsletter/confirm).
+        {
+            var folder = segments.Length > 0 ? settings.LanguageOf(segments[0]) : null;
+            if (AudiencePages.Match(folder is null ? segments : segments[1..]) is { } audiencePage)
+                return await AudienceAsync(request, lang ?? folder, settings, audiencePage, ct);
+        }
 
         if (segments.Length == 0)
             return Redirect(SiteUrls.Home(settings.LanguageOf(lang) ?? HostLanguage(request, settings) ?? settings.DefaultLanguage));
@@ -420,7 +434,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 // Taken down between the two answers.
                 if (post is null) return NotFound(request, lang);
-                return await RenderAsync(post, path, SiteView.Page, settings, urls, ct);
+                return await RenderAsync(post, path, request.Device, settings, urls, ct);
             default:
                 return NotFound(request, lang);
         }
@@ -429,8 +443,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// <summary>
     /// A post's page in one of the site's formats, for the page's script to swap in: the post's own address with
     /// <c>?format=</c>. Not indexed, and its canonical link is the post's page (whatever the render carried: one robots meta,
-    /// one canonical). Standard (<c>full</c>) is the post's own page: a redirect there. A key the site does not allow, or a
-    /// display the post's kind does not have, is 404.
+    /// one canonical). Standard (<c>full</c>) is the post's own page: a redirect there. A key the site does not allow is 404;
+    /// a display the post's kind does not have is 204 (no content: the script keeps the post's own page).
     /// </summary>
     private async Task<SiteResponse> VariantAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string path,
         CancellationToken ct)
@@ -451,7 +465,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 if (post is null) return NotFound(request, lang);
                 var culture = CultureOf(post);
-                if (await source.GetFormatAsync(post.PublicId, culture, key, ct) is not { } html) return NotFound(request, lang);
+                // The post's kind has no such display: nothing to swap in. 204, not 404: the page's script asks for the formats it
+                // scores best, and a failing request on every page is noise in the reader's console and in monitoring.
+                if (await source.GetFormatAsync(post.PublicId, culture, key, ct) is not { } html)
+                    return new SiteResponse(204, null, "", SiteCaching.Page, NoIndex: true);
                 var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
                 var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
                 var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
@@ -510,6 +527,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     {
         var culture = CultureOf(post);
         var amp = view == SiteView.Amp;
+        var device = view;
+        if (!amp) view = SiteView.Page;
         var canonicalPath = SiteAddress.IsSitePath(post.CanonicalPath) ? post.CanonicalPath! : path;
         var language = settings.LanguageOf(culture) ?? settings.LanguageOf(canonicalPath.Split('/')[1]) ?? culture;
         var canonical = urls.Absolute(language, SiteAddress.Encode(canonicalPath));
@@ -523,8 +542,19 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         string html;
         string? csp = null;
         JsonObject? ownArticle = null;
-        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designed)
+        var perView = false;
+        if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designedPage)
+        {
+            var designed = designedPage.Html;
+            perView = !amp && designedPage.PerView; // AMP has its own address and does not depend on the device
+            // A page for each view: the page asked without a view is the base (mobile) one. Another device asks for its own.
+            if (perView && device is SiteView.Tablet or SiteView.Desktop
+                && await source.GetViewAsync(post.PublicId, culture, device, ct) is { } own)
+                designed = own.Html;
             html = PageInjection.WithAmpLink(designed, ampLink);
+            // The lead image holds its place before it loads (no layout shift of the text under it).
+            if (!amp) html = PageInjection.WithLeadImageSpace(html);
+        }
         else
         {
             // The site's own page has no designed article: its JSON-LD is written from the post's own values.
@@ -550,8 +580,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
+        // A designed page may hold ad markers (the design's Ad slot blocks): the Ads Server is asked for those slots too, and
+        // the markers become placeholders or go; a page with none takes today's path with nothing added.
+        var marked = !amp && AdsMarkers.Has(html);
         if (!amp && ads is not null
-            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language)
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language, marked ? AdsMarkers.Placed(html) : null)
                 { Tags = AdsPageQuery.Clean(PageInjection.KeywordTags(html, settings.TagPrefix)) }, ct) is { Page: { } adsPage })
         {
             // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
@@ -560,8 +593,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             var nonce = csp is null ? null : AdsInjection.NewNonce();
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
             if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
+            foreach (var rejected in adsPage.Rejected ?? [])
+                log.LogInformation("The Ads Server did not accept the ad slot {Place} of post {PublicId}: {Reason}", rejected.Place, post.PublicId, rejected.Reason);
         }
-        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp);
+        else if (marked) html = AdsMarkers.Strip(html); // no ads for this page: no marker stays for crawlers
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp, VariesByView: perView);
     }
 
     /// <summary>The post in each of its languages, then <c>x-default</c> (its own language's), when it has more than one.</summary>
@@ -674,6 +710,31 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         return file is { Status: 200 }
             ? new SiteResponse(200, file.ContentType ?? "text/plain; charset=utf-8", file.Body, SiteCaching.Page, CacheControl: file.CacheControl)
             : NotFound(request, lang);
+    }
+
+    /// <summary>
+    /// A newsletter page. Off (<see cref="Audience.AudienceOptions.Enabled"/>) or without the Audience service: 404. The sign-up form
+    /// shows the service's own consent texts, so what a reader agrees to is what the service records; a service that fails is 503.
+    /// The pages are never cached or indexed, and have a policy of their own with a nonce.
+    /// </summary>
+    private async Task<SiteResponse> AudienceAsync(SiteRequest request, string? lang, SiteSettings settings, AudiencePage page, CancellationToken ct)
+    {
+        var o = options.CurrentValue.Audience;
+        if (!o.Enabled || audience is null) return NotFound(request, lang);
+        var culture = ErrorCulture(request, lang);
+        var language = SiteText.DirectionOf(culture) == "rtl" && culture.StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ar" : "en";
+        AudienceWording? wording = null;
+        if (page == AudiencePage.Signup)
+        {
+            wording = await audience.GetWordingAsync(language, ct);
+            if (wording is null) return NotFound(request, lang);
+        }
+        var token = AudiencePages.IsToken(request.Token) ? request.Token : null;
+        var nonce = AudiencePages.NewNonce();
+        var home = SiteUrls.Home(settings.LanguageOf(language) ?? settings.DefaultLanguage);
+        var html = AudiencePages.Render(page, language, request.SiteName ?? request.Host ?? "", home, nonce, o, wording, token);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: AudiencePages.Csp(nonce),
+            VariesByLanguage: true, NoIndex: true);
     }
 
     private SiteResponse NotFound(SiteRequest request, string? lang)

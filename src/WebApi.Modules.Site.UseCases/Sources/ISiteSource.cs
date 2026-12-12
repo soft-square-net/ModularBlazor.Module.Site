@@ -22,8 +22,12 @@ public interface ISiteSource
     /// <summary>The published post, or null when it is not published.</summary>
     Task<SitePost?> GetPostAsync(string publicId, string? culture, CancellationToken ct);
 
-    /// <summary>The post's designed page as a whole HTML document, or null when it has no published design.</summary>
-    Task<string?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct);
+    /// <summary>
+/// The post's designed page as a whole HTML document, or null when it has no published design. A device view
+/// (<see cref="SiteView.Mobile"/> and on) is asked only when an earlier <see cref="SiteView.Page"/> answer said
+/// <see cref="SiteDesignPage.PerView"/>; the source does not look at the reader.
+/// </summary>
+    Task<SiteDesignPage?> GetViewAsync(string publicId, string culture, SiteView view, CancellationToken ct);
 
     /// <summary>
     /// The post's page rendered in a format (a page display of its kind, <c>full-{name}</c>), as a whole HTML document;

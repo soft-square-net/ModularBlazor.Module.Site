@@ -43,7 +43,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         var services = builder.Services;
-        services.Configure<SiteOptions>(o => o.ApiBaseUrl = "http://gateway.test");
+        services.Configure<SiteOptions>(o => { o.ApiBaseUrl = "http://gateway.test"; o.Audience.Enabled = true; });
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ITenantContext>(_ => new TestTenant());
         services.AddScoped(_ => _database.For("acme"));
@@ -63,6 +63,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddSingleton<IEnvironmentIndexing>(_indexing);
         services.AddScoped<SitePages>();
         services.AddScoped<IAdsSource, AdsSiteSource>();
+        services.AddScoped<soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource, AudienceSiteSource>();
         _app = builder.Build();
         new SiteRoutes().AddRoutes(_app.MapGroup("/api/site"));
         await _app.StartAsync(Ct);
@@ -131,6 +132,65 @@ public sealed class PublicRouteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASignupIsForwardedWithTheClientAddressAndNothingElseOfTheRequest()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_audience/subscribe")
+        {
+            Content = new StringContent("""{"email":"a@example.com","language":"en","newsletter":true,"adId":false}""", Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("X-Forwarded-For", "9.9.9.9, 203.0.113.7");
+        request.Headers.Add("Cookie", "secret=1");
+        var response = await _client.SendAsync(request, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var call = _gateway.AudienceCalls.ShouldHaveSingleItem();
+        call.Path.ShouldBe("/api/audience/public/subscribe");
+        call.Headers["X-Tenant"].ShouldBe("acme");
+        call.Headers["X-Client-IP"].ShouldBe("203.0.113.7");
+        call.Headers.ShouldNotContainKey("Cookie");
+        call.Body.ShouldContain("a@example.com");
+    }
+
+    [Fact]
+    public async Task ConfirmAndOptOutCallsCarryOnlyAValidToken()
+    {
+        (await Get("/_audience/confirm?token=abc.def_1-2")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        _gateway.AudienceCalls.Last().Path.ShouldBe("/api/audience/public/confirm?token=abc.def_1-2");
+
+        var unsub = await Send(HttpMethod.Post, "/_audience/unsubscribe?token=abc.def_1-2");
+        unsub.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        _gateway.AudienceCalls.Last().Path.ShouldBe("/api/audience/public/unsubscribe?token=abc.def_1-2");
+
+        var before = _gateway.AudienceCalls.Count;
+        (await Get("/_audience/confirm?token=a%20b")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Get("/_audience/confirm")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        _gateway.AudienceCalls.Count.ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task ALargeSignupIsRefusedAndOtherAudiencePathsAreNotForwarded()
+    {
+        var big = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_audience/subscribe") { Content = new StringContent(new string('x', 3000)) };
+        (await _client.SendAsync(big, Ct)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await Get("/_audience/export")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        _gateway.AudienceCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheNewsletterPageIsServedWithItsOwnPolicy()
+    {
+        var page = await Get("/newsletter");
+
+        page.StatusCode.ShouldBe(HttpStatusCode.OK);
+        page.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        page.Content.Headers.ContentType!.MediaType.ShouldBe("text/html");
+        string.Join(";", page.Headers.GetValues("Content-Security-Policy")).ShouldContain("connect-src 'self'");
+        page.Headers.GetValues("X-Robots-Tag").ShouldContain("noindex");
+        (await page.Content.ReadAsStringAsync(Ct)).ShouldContain("data-version=\"2026-test\"");
+    }
+
+    [Fact]
     public async Task APageHasItsHeadersAndIsRevalidatedWithItsETag()
     {
         var first = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"));
@@ -149,6 +209,52 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var again = await Get("/news/local/" + Uri.EscapeDataString("مرحبا"), ("If-None-Match", first.Headers.ETag!.Tag));
         again.StatusCode.ShouldBe(HttpStatusCode.NotModified);
         (await again.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
+    }
+
+    private static readonly string DesignedPath = "/news/local/" + Uri.EscapeDataString("مرحبا");
+    private const string Iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
+    private const string Windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36";
+
+    [Fact]
+    public async Task AResponsiveDesignAsksForOneViewlessPageAndDoesNotVary()
+    {
+        _gateway.DesignOutputs = "responsive";
+
+        var phone = await Get(DesignedPath, ("Sec-CH-UA-Mobile", "?1"));
+        var desktop = await Get(DesignedPath, ("User-Agent", Windows));
+
+        foreach (var response in new[] { phone, desktop })
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            response.Headers.GetValues("Accept-CH").ShouldBe(["Sec-CH-UA-Mobile"]);
+            response.Headers.Vary.ShouldNotContain("Sec-CH-UA-Mobile");
+            response.Headers.Vary.ShouldNotContain("User-Agent");
+            (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("design:page");
+        }
+        // One request to the renderer for both devices: the second came from Site's cache.
+        _gateway.Paths.Where(p => p.StartsWith("/api/contentdesigner/render/")).ShouldBe(["/api/contentdesigner/render/p1?culture=ar"]);
+    }
+
+    [Theory]
+    [InlineData("?1", Iphone, "design:page", 1)] // the base page, no second request
+    [InlineData("?0", Windows, "design:desktop", 2)]
+    [InlineData(null, Windows, "design:desktop", 2)]
+    [InlineData(null, Iphone, "design:page", 1)]
+    public async Task APerViewDesignIsPickedByDeviceOnOneUrlAndVaries(string? hint, string userAgent, string expected, int renderCalls)
+    {
+        _gateway.DesignOutputs = "mobile,desktop";
+        var headers = new List<(string, string)> { ("User-Agent", userAgent) };
+        if (hint is not null) headers.Add(("Sec-CH-UA-Mobile", hint));
+
+        var response = await Get(DesignedPath, [.. headers]);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain(expected);
+        response.Headers.Vary.ShouldContain("Sec-CH-UA-Mobile");
+        response.Headers.Vary.ShouldContain("User-Agent");
+        response.Headers.GetValues("Accept-CH").ShouldBe(["Sec-CH-UA-Mobile"]);
+        _gateway.Paths.Where(p => p.StartsWith("/api/contentdesigner/render/")).Count().ShouldBe(renderCalls);
+        if (renderCalls == 2) _gateway.Paths.ShouldContain("/api/contentdesigner/render/p1?culture=ar&view=desktop");
     }
 
     [Fact]
@@ -171,7 +277,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         await Get(path + "?format=full-skim");
         _gateway.Paths.Count(p => p.Contains("display=full-skim")).ShouldBe(1);
 
-        (await Get(path + "?format=full-listen")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // the starter layout came back
+        (await Get(path + "?format=full-listen")).StatusCode.ShouldBe(HttpStatusCode.NoContent); // the starter layout came back: no such format for this post, and no failing request
         (await Get(path + "?format=full-photo-story")).StatusCode.ShouldBe(HttpStatusCode.NotFound); // not allowed
         (await Get(path + "?format=card")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var standard = await Get(path + "?format=full&lang=ar");
@@ -360,10 +466,13 @@ public sealed class PublicRouteTests : IAsyncLifetime
     public async Task TheRouteIsAnonymousAndAnswersOnlyReads()
     {
         var endpoints = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
-        // Every route is anonymous: the site's pages, and the three calls the header-bidding script makes.
+        // Every route is anonymous: the site's pages, the three calls the header-bidding script makes, and the four of the newsletter pages.
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
         var methods = endpoints.ToDictionary(e => e.RoutePattern.RawText!, e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ToArray());
-        methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics"], ignoreOrder: true);
+        methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
+            "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
+        methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
+        methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);
         methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD"]);
         methods["/api/site/web/_ads/analytics"].ShouldBe(["POST"]);
         (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
@@ -402,8 +511,14 @@ public sealed class PublicRouteTests : IAsyncLifetime
     {
         public List<string> Paths { get; } = [];
 
+        /// <summary>The calls made to the Audience service.</summary>
+        public List<(string Method, string Path, Dictionary<string, string> Headers, string Body)> AudienceCalls { get; } = [];
+
         /// <summary>The calls made to the Ads Server (method, path, headers, body).</summary>
         public List<(string Method, string Path, Dictionary<string, string> Headers, string Body)> AdsCalls { get; } = [];
+
+        /// <summary>ContentDesigner's <c>X-Design-Outputs</c> for post p1's design; null: it has no design.</summary>
+        public string? DesignOutputs { get; set; }
 
         /// <summary>Whether Module.Seo is active for the tenant (without it nothing is mapped at its routes).</summary>
         public bool Seo { get; set; }
@@ -412,6 +527,26 @@ public sealed class PublicRouteTests : IAsyncLifetime
         {
             var path = request.RequestUri!.PathAndQuery;
             lock (Paths) Paths.Add(path);
+            if (path.StartsWith("/api/contentdesigner/render/p1") && DesignOutputs is not null)
+            {
+                var view = path.Contains("view=desktop") ? "desktop" : "page";
+                var designed = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"<!doctype html><html lang=\"ar\"><head><title>t</title></head><body>design:{view}</body></html>", System.Text.Encoding.UTF8, "text/html")
+                };
+                designed.Headers.TryAddWithoutValidation("X-Design-Outputs", DesignOutputs);
+                return Task.FromResult(designed);
+            }
+            if (path.StartsWith("/api/audience/public/"))
+            {
+                AudienceCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
+                    request.Content is null ? "" : request.Content.ReadAsStringAsync(ct).GetAwaiter().GetResult()));
+                if (path.StartsWith("/api/audience/public/wording")) return Respond(HttpStatusCode.OK,
+                    """{"version":"2026-test","language":"en","newsletter":"Send me the newsletter.","adId":"Use my email as an anonymous ad ID."}""", "application/json");
+                if (path == "/api/audience/public/subscribe") return Respond(HttpStatusCode.Accepted, """{"status":"check-your-email"}""", "application/json");
+                if (path.StartsWith("/api/audience/public/confirm")) return Respond(HttpStatusCode.OK, """{"newsletter":true,"adId":false}""", "application/json");
+                return Respond(HttpStatusCode.NoContent, "", "text/plain");
+            }
             if (path.StartsWith("/api/ads/public/"))
             {
                 AdsCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),

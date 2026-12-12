@@ -11,6 +11,7 @@ public sealed class SiteRoutes : ICarterModule
     public void AddRoutes(IEndpointRouteBuilder app)
     {
         PublicPage.Map(app);
+        AudienceProxy.Map(app);
         AdsProxy.Map(app); // before the catch-all's reach: the more specific routes win
     }
 }

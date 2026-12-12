@@ -87,12 +87,23 @@ public sealed class AdsSiteSourceTests
         request.Headers.GetValues("X-Tenant").ShouldBe(["acme"]);
         request.Headers.Authorization.ShouldBeNull();
         page.Enabled.ShouldBeTrue();
-        page.Slots.ShouldBe([new AdsSlot("top", "top-banner", null), new AdsSlot("in-1", "in-article", 3), new AdsSlot("anchor", "mobile-anchor", null)]);
+        page.Slots.ShouldBe([new AdsSlot("top", "top-banner", null, false, new AdsReserve(100, 250)), new AdsSlot("in-1", "in-article", 3), new AdsSlot("anchor", "mobile-anchor", null)]);
         page.CmpPublisherId.ShouldBe("pub-1234567890123456");
         // The whole config for the plugin, the label escaped (no character of it can end the script block).
         page.Config.ShouldContain("\"reserve\":{\"mobile\":100,\"desktop\":250}");
         page.Config.ShouldNotContain("إعلان");
         page.Config.ShouldNotContain("<");
+    }
+
+    [Fact]
+    public async Task PlacedSlotsAreAskedForOneValueEach()
+    {
+        _gateway.Answer(HttpStatusCode.OK, Config);
+
+        await Source().GetPageAsync(new AdsPageQuery("abc123", "34", "ar", ["top-banner@ad-slot-1", "in-article@ad-slot-2~3"]), Ct);
+
+        _gateway.Requests.ShouldHaveSingleItem().RequestUri!.AbsoluteUri
+            .ShouldBe("http://gateway.test/api/ads/public/page?post=abc123&section=34&lang=ar&placed=top-banner%40ad-slot-1&placed=in-article%40ad-slot-2~3");
     }
 
     [Fact]

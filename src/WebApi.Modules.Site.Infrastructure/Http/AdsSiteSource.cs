@@ -23,6 +23,7 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
         var url = $"{Root}page?post={Uri.EscapeDataString(query.PublicId)}"
                   + (string.IsNullOrEmpty(query.Section) ? "" : "&section=" + Uri.EscapeDataString(query.Section))
                   + $"&lang={Uri.EscapeDataString(query.Language)}"
+                  + string.Concat((query.Placed ?? []).Select(p => "&placed=" + Uri.EscapeDataString(p)))
                   + string.Concat(query.Tags.Select(t => "&tags=" + Uri.EscapeDataString(t)));
         using var response = await SendAsync(url, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
