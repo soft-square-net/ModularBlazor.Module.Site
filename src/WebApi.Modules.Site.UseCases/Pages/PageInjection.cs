@@ -28,6 +28,22 @@ public static partial class PageInjection
         return html.Insert(body.Index + body.Length, block);
     }
 
+    /// <summary>The page with <paramref name="block"/> just before its closing <c>&lt;/body&gt;</c>; at the end when it has none.</summary>
+    public static string AtBodyEnd(string html, string block)
+    {
+        if (block.Length == 0) return html;
+        var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+        return end < 0 ? html + block : html.Insert(end, block);
+    }
+
+    /// <summary>
+    /// True when a designed page already lists related posts: Module.Seo's <c>seo.related</c> node, the designer's
+    /// <c>related-links</c> block or a widget. The site's own related list is then not added.
+    /// </summary>
+    public static bool HasRelatedList(string html) =>
+        html.Contains("class=\"seo-related\"", StringComparison.Ordinal) || html.Contains("data-cd-related", StringComparison.Ordinal)
+        || html.Contains("data-widget=\"related\"", StringComparison.Ordinal);
+
     /// <summary>The page without its <c>&lt;link rel="amphtml"&gt;</c>.</summary>
     public static string WithoutAmpLink(string html) => AmpLink().Replace(html, "");
 

@@ -8,6 +8,7 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 
@@ -86,7 +87,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
-    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null)
+    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -381,6 +382,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 SiteJsonLd.BreadcrumbList([new Crumb(text.Home, homeUrl), new Crumb(name!)]));
 
         var feedPath = path.TrimEnd('/');
+        // The tenant's widgets (fail open: none without the Widgets module, or when it fails).
+        var (widgetKind, widgetArea) = kind switch
+        {
+            SiteListKind.Term => (WidgetsQuery.SectionKind, WidgetAreas.SectionSidebar),
+            SiteListKind.Concept => (WidgetsQuery.Tag, WidgetAreas.TagSidebar),
+            _ => (WidgetsQuery.Home, WidgetAreas.HomeSidebar)
+        };
+        var listWidgets = widgets is null ? null
+            : await widgets.PageAsync(new WidgetsQuery(widgetKind, language, Section: kind == SiteListKind.Term ? list.Subject?.Id : null), ct);
         var model = new ListPageModel
         {
             Culture = language,
@@ -407,7 +417,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 : [],
             JsonLd = SiteJsonLd.Script(jsonLd),
             SiteName = siteName,
-            HomeHref = homePath
+            HomeHref = homePath,
+            Widgets = listWidgets,
+            SidebarArea = widgetArea
         };
         var html = template.List(model);
         if (!settings.Indexable) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
@@ -542,6 +554,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         string html;
         string? csp = null;
         JsonObject? ownArticle = null;
+        // The tenant's widgets of the post's page (fail open): its sidebar and the list after its body.
+        var postWidgets = widgets is null ? null
+            : await widgets.PageAsync(new WidgetsQuery(WidgetsQuery.Post, language, post.PublicId, SectionTerm(post.CategoryId)), ct);
         var perView = false;
         if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designedPage)
         {
@@ -559,7 +574,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         {
             // The site's own page has no designed article: its JSON-LD is written from the post's own values.
             ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture);
-            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls));
+            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets);
             csp = amp ? DefaultTemplate.AmpCsp
                 : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
         }
@@ -579,6 +594,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
+        // A designed page gets the list after its body unless it lists related posts itself; its layout is the design's, so
+        // there is no sidebar there. (The site's own page holds its widgets already.)
+        if (ownArticle is null && postWidgets?.Html(WidgetAreas.PostAfterBody) is { } afterBody && !PageInjection.HasRelatedList(html))
+            html = PageInjection.AtBodyEnd(html, afterBody);
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
         // A designed page may hold ad markers (the design's Ad slot blocks): the Ads Server is asked for those slots too, and
         // the markers become placeholders or go; a page with none takes today's path with nothing added.

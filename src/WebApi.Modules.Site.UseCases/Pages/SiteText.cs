@@ -22,6 +22,9 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>The label of the language switcher.</summary>
     public string Languages { get; init; } = "";
 
+    /// <summary>The label of the sidebar's landmark.</summary>
+    public string Sidebar { get; init; } = "";
+
     /// <summary>The ribbon of a site that may not be indexed.</summary>
     public string Staging { get; init; } = "";
 
@@ -33,7 +36,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "Temporarily unavailable", "Please try again in a moment.")
     {
         Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
-        Pages = "Pages", Languages = "Languages", Staging = "Staging: not indexed by search engines"
+        Pages = "Pages", Languages = "Languages", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines"
     };
 
     private static SiteText Arabic { get; } = new("ar", "تاريخ النشر",
@@ -42,7 +45,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.")
     {
         Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
-        Pages = "الصفحات", Languages = "اللغات", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث"
+        Pages = "الصفحات", Languages = "اللغات", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث"
     };
 
     /// <summary>A language's own name, for the language switcher; the tag when the site does not know it.</summary>

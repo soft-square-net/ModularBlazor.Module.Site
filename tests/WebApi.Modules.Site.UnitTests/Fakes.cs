@@ -259,7 +259,8 @@ public static class Samples
     /// </summary>
     public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
         FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null,
-        IAdsSource? ads = null, AdsMemory? adsMemory = null, soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource? audience = null)
+        IAdsSource? ads = null, AdsMemory? adsMemory = null, soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource? audience = null,
+        soft.square.net.WebApi.Modules.Site.UseCases.Widgets.IWidgetsSource? widgets = null, soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory? widgetsMemory = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -271,7 +272,11 @@ public static class Samples
         return new(source, state, new DefaultTemplate(new RichTextSanitizer()), monitor, NullLogger<SitePages>.Instance,
             formats ?? FixedFormats.Off, reader, appLinks,
             ads is null ? null : new SiteAds(ads, cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(),
-                monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance), audience);
+                monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance), audience,
+            widgets is null ? null : new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets(widgets,
+                cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(), monitor,
+                widgetsMemory ?? new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory(), clock,
+                NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets>.Instance));
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>
@@ -299,5 +304,20 @@ public static class Samples
             new DateTimeOffset(2026, 12, 4, 8, 0, 0, TimeSpan.Zero).AddHours(-n),
             $"<article class=\"df-card\" data-df-display=\"card\"><h2><a href=\"https://news.example/{language}/news/story-{n}\">{(language == "ar" ? "خبر" : "Story")} {n}</a></h2></article>")).ToList();
         return new SiteList(language, 1, 20, items.Count, subject, items);
+    }
+}
+
+/// <summary>The Widgets module's answers, set by the test.</summary>
+public sealed class FakeWidgets : soft.square.net.WebApi.Modules.Site.UseCases.Widgets.IWidgetsSource
+{
+    public soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsPage? Page { get; set; }
+    public Exception? Failure { get; set; }
+    public List<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsQuery> Queries { get; } = [];
+
+    public Task<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsPage?> GetPageAsync(
+        soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsQuery query, CancellationToken ct)
+    {
+        Queries.Add(query);
+        return Failure is null ? Task.FromResult(Page) : throw Failure;
     }
 }

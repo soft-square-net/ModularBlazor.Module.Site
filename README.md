@@ -195,6 +195,27 @@ Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
 
 The tags the Ads Server gets (for the contextual signals it gives the bidders) are the names of the tag pages the post links to with its keyword links, at most 10, each cut to 40 characters, without empty or repeated ones (and none: no `tags` at all). They are part of the page's cache key, so an edit of the post's tags is used by the next answer.
 
+## Widgets
+
+A tenant with the **Widgets module** (`ModularBlazor.Module.Widgets`) gets boxes in its pages: a sidebar on the home, section, tag and
+post pages, a list after the home page's posts, and a list (such as related posts) after a post's body. For each page Site asks the
+module `GET /api/widgets/public/page?kind={home|section|tag|post}&lang=&post=&section=` (anonymous, `X-Tenant`) and gets finished,
+script-free HTML fragments for the page's areas (`home.sidebar`, `home.after-list`, `section.sidebar`, `tag.sidebar`, `post.sidebar`,
+`post.after-body`). The module's settings (which widgets, in which areas) are its own; Site only places them.
+
+- **The site's own pages** (home, section, tag, and a post without a design) get two columns from 48rem up (the sidebar is the
+  second column; below that it follows the content), with logical properties, so Arabic mirrors. The CSS is added only to a page
+  that has widgets: **a page without widgets is byte for byte the page without the module.**
+- **A designed post** keeps its design: it gets only `post.after-body`, just before `</body>`, and not when the design already lists
+  related posts (Module.Seo's `seo-related`, the designer's `related-links` block or a `data-widget="related"` widget).
+- **The AMP page** keeps one column: only `post.after-body`, never the sidebar.
+- **Every fragment is checked here** whatever the module sent: one with a script, style, frame, form, comment, event handler or
+  `javascript:` address, or over 20,000 characters, is dropped.
+- **Widgets fail open**, like ads: without the module (404 or 401 at its route), with `Site:Widgets:Enabled` off, or when it fails,
+  the page is served as without widgets, never a 503. After a failure the page's last answer on this replica is used (none: no
+  widgets) and the module is asked again after 10 seconds. Answers are cached like Content's, and `widgets.changed.v1` gives the
+  tenant a new stamp, so a change shows at once.
+
 ## Newsletter sign-up
 
 With the **Audience service** (`ModularBlazor.Module.Audience`) a tenant's site has four server-rendered pages, in Arabic or English
@@ -304,6 +325,7 @@ Set them on the Host Modules page.
 | `Site:Formats:Exploration` | `10` | Percent of consented readers shown another allowed format (0 to 50), for such a tenant |
 | `Site:Formats:Allowed` | the five starters | Format keys, separated by commas, for such a tenant |
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
+| `Site:Widgets:Enabled` | `true` | `false`: no tenant's pages show [widgets](#widgets), whatever its Widgets module says |
 | `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
 | `Site:Ads:PluginUrl` | `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js` | MudTail's ads plugin (site edition). A path on the site (`/…`) only: the policy allows `'self'`; anything else is ignored |
 | `Site:Audience:Enabled` | `false` | Turns the [newsletter pages](#newsletter-sign-up) and their four calls on. Keep it off until the consent wording is approved |
