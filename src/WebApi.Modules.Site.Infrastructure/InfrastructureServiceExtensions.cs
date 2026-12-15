@@ -4,6 +4,7 @@ using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
+using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
@@ -43,6 +44,10 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IAdsSource, AdsSiteSource>();
         services.AddSingleton<AdsMemory>();
         services.AddScoped<SiteAds>();
+        // The Widgets module's public answers (the boxes of a page's areas), behind the cache and failing open (SiteWidgets).
+        services.AddScoped<IWidgetsSource, WidgetsSiteSource>();
+        services.AddSingleton<WidgetsMemory>();
+        services.AddScoped<SiteWidgets>();
         // The Audience service (newsletter sign-up): its wording and the calls the sign-up pages make. Not cached.
         services.AddScoped<IAudienceSource, AudienceSiteSource>();
         return services;

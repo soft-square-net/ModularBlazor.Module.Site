@@ -18,13 +18,16 @@ public static class SiteSubscriptions
     /// <summary>Module.Readers' site settings, for the reader formats (<see cref="Formats.FormatSettingsHandler"/>).</summary>
     public const string ReadersSite = Formats.FormatSettingsHandler.EventType;
 
+    /// <summary>The Widgets module's word that a tenant's widgets changed (<c>widgets.changed.v1</c>): the tenant's pages get a new stamp.</summary>
+    public const string WidgetsChanged = "widgets.changed.v1";
+
     /// <summary>The patterns of the manifest's <c>Subscriptions</c>.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite, WidgetsChanged];
 
     /// <summary>The patterns <see cref="PublicationChangedHandler"/> handles.</summary>
     public static IReadOnlyList<string> Publication { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, WidgetsChanged];
 }
 
 /// <summary>Where the publication events are recorded, in the module's tenant data.</summary>

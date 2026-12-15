@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 
@@ -52,7 +53,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     /// <param name="ampLink">The AMP page's link, encoded; left out on the AMP page itself and while the tenant's AMP is off.</param>
     /// <param name="alternates">The post in each of its languages (<c>hreflang</c>, then <c>x-default</c>), encoded; also the language switcher.</param>
     public string Post(SitePost post, string culture, bool amp, string canonical, string? ampLink,
-        IReadOnlyList<Alternate>? alternates = null)
+        IReadOnlyList<Alternate>? alternates = null, WidgetsPage? widgets = null)
     {
         var root = Property(post.Document, "content");
         var summary = Text(post.Summary) ?? Text(root, "description");
@@ -61,8 +62,13 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("<link rel=\"canonical\" href=\"").Append(Encode(canonical)).Append("\">");
         if (!amp && ampLink is not null) html.Append("<link rel=\"amphtml\" href=\"").Append(Encode(ampLink)).Append("\">");
         Alternates(html, alternates);
-        Style(html, amp);
-        html.Append("</head><body><main>");
+        var afterBody = widgets?.Html(WidgetAreas.PostAfterBody);
+        var sidebar = amp ? null : widgets?.Html(WidgetAreas.PostSidebar);
+        Style(html, amp, sidebar is not null || afterBody is not null);
+        // The sidebar is for the web page only; the AMP page keeps one column (it has no room for a second one).
+        html.Append("</head><body>");
+        if (sidebar is not null) html.Append("<div class=\"site-layout\">");
+        html.Append("<main>");
         Switcher(html, culture, alternates);
         html.Append("<article><h1>").Append(Encode(title)).Append("</h1>");
         var date = post.PublishedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -84,7 +90,11 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         if (!hasBody && Text(post.Body) is { } body) Formatted(html, body);
 
         Blocks(html, post.Document, 1);
-        html.Append("</article></main></body></html>");
+        html.Append("</article>");
+        if (afterBody is not null) html.Append(afterBody);
+        html.Append("</main>");
+        if (sidebar is not null) Sidebar(html, culture, sidebar);
+        html.Append("</body></html>");
         return html.ToString();
     }
 
@@ -114,7 +124,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("<link rel=\"alternate\" type=\"").Append(feed.Type).Append("\" title=\"").Append(Encode(feed.Title))
                 .Append("\" href=\"").Append(Encode(feed.Href)).Append("\">");
         html.Append(page.JsonLd);
-        html.Append("<style>").Append(Css).Append(ListCss).Append("</style></head><body>");
+        html.Append("<style>").Append(Css).Append(ListCss).Append(page.Widgets?.Html(page.SidebarArea) is not null || page.Widgets?.Html(WidgetAreas.HomeAfterList) is not null ? WidgetCss : "").Append("</style></head><body>");
         var text = SiteText.For(page.Culture);
         html.Append("<header class=\"site-head\"><a class=\"site-name\" href=\"").Append(Encode(page.HomeHref)).Append("\">")
             .Append(Encode(page.SiteName)).Append("</a>");
@@ -137,6 +147,8 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         }
         html.Append("</header>");
         html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
+        var sidebar = page.Widgets?.Html(page.SidebarArea);
+        if (sidebar is not null) html.Append("<div class=\"site-layout\">");
         html.Append("<main class=\"site-listing\"><h1>").Append(Encode(page.Heading)).Append("</h1>");
         if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
         html.Append("<ul class=\"site-list\">");
@@ -165,9 +177,28 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
                 html.Append("<a rel=\"next\" href=\"").Append(Encode(next)).Append("\">").Append(Encode(text.Next)).Append("</a>");
             html.Append("</nav>");
         }
-        html.Append("</main></body></html>");
+        if (page.Widgets?.Html(WidgetAreas.HomeAfterList) is { } afterList) html.Append(afterList);
+        html.Append("</main>");
+        if (sidebar is not null) Sidebar(html, page.Culture, sidebar);
+        html.Append("</body></html>");
         return html.ToString();
     }
+
+    /// <summary>The CSS of the widgets and of the page's two columns (added only to a page that has widgets).</summary>
+    private const string WidgetCss =
+        ".site-layout{display:grid;gap:1.5rem;max-width:64rem;margin-inline:auto;padding-inline:1rem}" +
+        ".site-layout>main{max-width:none;margin:0;padding-inline:0}" +
+        "@media (min-width:48rem){.site-layout{grid-template-columns:minmax(0,1fr) 18rem;align-items:start}}" +
+        ".mud-widget{margin-block:1.5rem 0;padding:1rem;border:1px solid #ddd;border-radius:.5rem}" +
+        ".site-sidebar .mud-widget:first-child{margin-block-start:0}" +
+        ".mud-widget-title{font-size:1.15rem;line-height:1.4;margin-block:0 .5rem}" +
+        ".mud-widget ul{list-style:none;margin:0;padding:0}.mud-widget li+li{margin-block-start:.5rem}.mud-widget a{text-decoration:none}" +
+        "@media (prefers-color-scheme:dark){.mud-widget{border-color:#333}}";
+
+    /// <summary>The page's second column: the sidebar's widgets, then the end of the two-column wrapper.</summary>
+    private static void Sidebar(StringBuilder html, string culture, string widgets) =>
+        html.Append("<aside class=\"site-sidebar\" aria-label=\"").Append(Encode(SiteText.For(culture).Sidebar)).Append("\">")
+            .Append(widgets).Append("</aside></div>");
 
     /// <summary>What a list page may load: its inline style, and the images of its posts' displays.</summary>
     public const string ListCsp = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
@@ -218,10 +249,11 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         return html;
     }
 
-    private static void Style(StringBuilder html, bool amp)
+    private static void Style(StringBuilder html, bool amp, bool widgets = false)
     {
-        if (amp) html.Append(AmpBoilerplate).Append("<style amp-custom>").Append(Css).Append("</style>");
-        else html.Append("<style>").Append(Css).Append("</style>");
+        var extra = widgets ? WidgetCss : "";
+        if (amp) html.Append(AmpBoilerplate).Append("<style amp-custom>").Append(Css).Append(extra).Append("</style>");
+        else html.Append("<style>").Append(Css).Append(extra).Append("</style>");
     }
 
     /// <summary>The blocks under a document or a block, in their order.</summary>
@@ -335,4 +367,8 @@ public sealed class ListPageModel
     public string JsonLd { get; init; } = "";
     public required string SiteName { get; init; }
     public required string HomeHref { get; init; }
+    /// <summary>The page's widgets (<see cref="WidgetAreas"/>); null: none, and the page is as it was without them.</summary>
+    public WidgetsPage? Widgets { get; init; }
+    /// <summary>The area of the page's sidebar: <c>home.sidebar</c>, <c>section.sidebar</c> or <c>tag.sidebar</c>.</summary>
+    public string SidebarArea { get; init; } = WidgetAreas.HomeSidebar;
 }
