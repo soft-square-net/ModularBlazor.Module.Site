@@ -40,7 +40,7 @@ public sealed class WidgetsMemory
 /// absent, or fails and has no last answer, the page has no widgets and is served as without them; a failure never fails a
 /// page. After a failure the last answer is used and the module is asked again after <see cref="WidgetsMemory.RetryAfter"/>.
 /// </summary>
-public sealed class SiteWidgets(IWidgetsSource widgets, SiteCache cache, ITenantContext tenant, IOptionsMonitor<SiteOptions> options,
+public sealed class SiteWidgets(IWidgetsSource widgets, SiteCache cache, ICacheStamps stamps, ITenantContext tenant, IOptionsMonitor<SiteOptions> options,
     WidgetsMemory memory, TimeProvider clock, ILogger<SiteWidgets> log)
 {
     private const char Sep = (char)10;
@@ -57,8 +57,9 @@ public sealed class SiteWidgets(IWidgetsSource widgets, SiteCache cache, ITenant
         {
             try
             {
-                var answer = cache.Enabled
-                    ? await cache.GetAsync($"{tenantId}{Sep}widgets{Sep}{key}", p => p?.Areas.Sum(a => a.Value.Length) ?? 0,
+                // Under the tenant's stamp, which widgets.changed.v1 renews: a saved change shows at once, not when the entry expires.
+                var answer = cache.Enabled && await cache.StampAsync(tenantId, stamps, ct) is { } stamp
+                    ? await cache.GetAsync($"{tenantId}{Sep}{stamp:n}{Sep}widgets{Sep}{key}", p => p?.Areas.Sum(a => a.Value.Length) ?? 0,
                         () => widgets.GetPageAsync(query, CancellationToken.None), ct)
                     : await widgets.GetPageAsync(query, ct);
                 memory.Keep(tenantId, key, answer);
