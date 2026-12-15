@@ -172,6 +172,117 @@ public sealed class WidgetsTests
         page.Body.ShouldNotContain("mud-widget-related");
     }
 
+    // ---- widget-area markers of designed posts ------------------------------------------------------------------------
+
+    private const string Side = "<div class=\"mud-widget-area\" data-widget-area=\"post.sidebar\"></div>";
+    private const string After = "<div class=\"mud-widget-area\" data-widget-area=\"post.after-body\"></div>";
+
+    private SitePost PublishDesigned(string body, SiteView view = SiteView.Page)
+    {
+        var post = Publish();
+        _source.Views[(post.PublicId, view)] = $"<!doctype html><html><head><title>t</title></head><body><article><h1>T</h1>{body}</article></body></html>";
+        return post;
+    }
+
+    [Fact]
+    public async Task BothMarkersAreFilledFromTheOneWidgetsCallAndTheDefaultListIsNotAddedAsWell()
+    {
+        PublishDesigned(Side + "<p>x</p>" + After);
+        _widgets.Page = Page((WidgetAreas.PostSidebar, Latest), (WidgetAreas.PostAfterBody, Related));
+
+        var page = await Get("news/a-headline");
+
+        page.Body.ShouldContain("<aside class=\"mud-widget-area\" data-widget-area=\"post.sidebar\">" + Latest + "</aside>");
+        page.Body.ShouldContain("<section class=\"mud-widget-area\" data-widget-area=\"post.after-body\">" + Related + "</section>");
+        page.Body.ShouldNotContain("<div class=\"mud-widget-area\"");
+        page.Body.Split("mud-widget-related").Length.ShouldBe(2); // once, not also before </body>
+        _widgets.Queries.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnAreaHiddenByAnOverrideLeavesNoMarkerBehind()
+    {
+        PublishDesigned(Side + "<p>x</p>" + After);
+        _widgets.Page = Page((WidgetAreas.PostAfterBody, Related)); // the module left post.sidebar out
+
+        var page = await Get("news/a-headline");
+
+        page.Body.ShouldNotContain("post.sidebar");
+        page.Body.ShouldContain("data-widget-area=\"post.after-body\">" + Related);
+        page.Body.ShouldContain("<p>x</p><section class=\"mud-widget-area\"");
+    }
+
+    [Fact]
+    public async Task WithWidgetsDownTheMarkersGoAndThePageIsServed()
+    {
+        PublishDesigned(Side + "<p>x</p>" + After);
+        _widgets.Failure = new SiteSourceException("down");
+
+        var page = await Get("news/a-headline");
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldNotContain("mud-widget-area");
+        page.Body.ShouldContain("<h1>T</h1><p>x</p></article>");
+    }
+
+    [Fact]
+    public async Task ASecondMarkerForTheSameAreaIsIgnored()
+    {
+        PublishDesigned(Side + "<p>x</p>" + Side);
+        _widgets.Page = Page((WidgetAreas.PostSidebar, Latest));
+
+        var page = await Get("news/a-headline");
+
+        page.Body.Split("data-widget-area=\"post.sidebar\"").Length.ShouldBe(2);
+        page.Body.ShouldContain("</aside><p>x</p></article>");
+    }
+
+    [Fact]
+    public async Task OnAmpOnlyTheAfterBodyMarkerIsFilledAndTheSidebarNeverShows()
+    {
+        var post = _source.Publish(Samples.Post(path: "/en/news/a-headline", language: "en"));
+        _source.Views[(post.PublicId, SiteView.Amp)] = $"<!doctype html><html><head><title>t</title></head><body><article><h1>T</h1>{Side}{After}</article></body></html>";
+        _widgets.Page = Page((WidgetAreas.PostSidebar, Latest), (WidgetAreas.PostAfterBody, Related));
+
+        var seo = new FakeSeo { Settings = Samples.SeoSettings(amp: true) };
+
+        var page = await Samples.Pages(_source, seo: seo, widgets: _widgets, widgetsMemory: _memory, clock: _clock)
+            .GetAsync(new SiteRequest("amp/en/news/a-headline", BaseUrl: "https://news.example") { Host = "news.example", SiteName = "Acme News" },
+                TestContext.Current.CancellationToken);
+
+        page.Status.ShouldBe(200);
+
+        page.Body.ShouldContain("<section class=\"mud-widget-area\" data-widget-area=\"post.after-body\">" + Related + "</section>");
+        page.Body.ShouldNotContain("post.sidebar");
+        page.Body.ShouldNotContain(Latest);
+        post.PublicId.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ADesignWithoutMarkersIsUnchangedAndStillGetsTheDefaultList()
+    {
+        PublishDesigned("<p>x</p>");
+        _widgets.Page = Page((WidgetAreas.PostSidebar, Latest), (WidgetAreas.PostAfterBody, Related));
+
+        var page = await Get("news/a-headline");
+
+        page.Body.ShouldContain("</article>" + Related + "</body>");
+        page.Body.ShouldNotContain("mud-widget-area");
+        page.Body.ShouldNotContain(Latest);
+    }
+
+    [Fact]
+    public async Task ADesignHoldingARelatedListKeepsTheSkipRuleButItsSidebarMarkerIsStillFilled()
+    {
+        PublishDesigned(Side + "<ul data-cd-related=\"\"></ul>");
+        _widgets.Page = Page((WidgetAreas.PostSidebar, Latest), (WidgetAreas.PostAfterBody, Related));
+
+        var page = await Get("news/a-headline");
+
+        page.Body.ShouldContain(Latest);
+        page.Body.ShouldNotContain("mud-widget-related");
+    }
+
     // ---- failing open -------------------------------------------------------------------------------------------------
 
     [Fact]
