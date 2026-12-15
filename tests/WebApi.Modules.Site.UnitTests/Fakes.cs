@@ -274,7 +274,7 @@ public static class Samples
             ads is null ? null : new SiteAds(ads, cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(),
                 monitor, adsMemory ?? new AdsMemory(), clock, NullLogger<SiteAds>.Instance), audience,
             widgets is null ? null : new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets(widgets,
-                cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), new TestTenant(), monitor,
+                cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), state, new TestTenant(), monitor,
                 widgetsMemory ?? new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory(), clock,
                 NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets>.Instance));
     }

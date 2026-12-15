@@ -1,5 +1,6 @@
 using System.Text.Json;
 using soft.square.net.WebApi.Modules.Site.UseCases;
+using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
@@ -36,6 +37,26 @@ public sealed class WidgetsTests
         {
             schemaId = "post.news", content = new { headline = "عنوان", description = "ملخص", body = "<p>نص</p>" }, children = Array.Empty<object>()
         }) with { CategoryId = category });
+
+    [Fact]
+    public async Task ANewStampShowsChangedWidgetsAtOnceInsteadOfWhenTheCachedAnswerExpires()
+    {
+        var options = new SiteOptions { CacheSeconds = 60, StampCheckSeconds = 0 };
+        var state = new FakeState();
+        var monitor = new Monitor<SiteOptions>(options);
+        var cache = new SiteCache(monitor, _clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<SiteCache>.Instance);
+        async Task<string> Home() => (await Samples.Pages(_source, state: state, widgets: _widgets, widgetsMemory: _memory, clock: _clock, options: options, cache: cache)
+            .GetAsync(new SiteRequest("ar/", BaseUrl: "https://news.example") { Host = "news.example", SiteName = "Acme News" },
+                TestContext.Current.CancellationToken)).Body;
+
+        _widgets.Page = Page((WidgetAreas.HomeSidebar, "<p>first</p>"));
+        (await Home()).ShouldContain("first");
+
+        _widgets.Page = Page((WidgetAreas.HomeSidebar, "<p>second</p>"));
+        (await Home()).ShouldContain("first");     // still the cached answer: nothing was heard
+        await state.RenewStampAsync(TestContext.Current.CancellationToken);   // widgets.changed.v1
+        (await Home()).ShouldContain("second");
+    }
 
     // ---- the answer ---------------------------------------------------------------------------------------------------
 
