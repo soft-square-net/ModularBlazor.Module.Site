@@ -596,8 +596,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
         // A designed page gets the list after its body unless it lists related posts itself; its layout is the design's, so
         // there is no sidebar there. (The site's own page holds its widgets already.)
-        if (ownArticle is null && postWidgets?.Html(WidgetAreas.PostAfterBody) is { } afterBody && !PageInjection.HasRelatedList(html))
-            html = PageInjection.AtBodyEnd(html, afterBody);
+        // A design that holds a post.after-body marker has placed that list itself: the default one is not added as well.
+        if (ownArticle is null)
+        {
+            if (postWidgets?.Html(WidgetAreas.PostAfterBody) is { } afterBody && !PageInjection.HasRelatedList(html)
+                && !WidgetMarkers.Has(html, WidgetAreas.PostAfterBody))
+                html = PageInjection.AtBodyEnd(html, afterBody);
+            // The design's widget-area markers get their areas' widgets, or go (no widgets, the module down: the page stays valid).
+            html = WidgetMarkers.Apply(html, postWidgets, amp);
+        }
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
         // A designed page may hold ad markers (the design's Ad slot blocks): the Ads Server is asked for those slots too, and
         // the markers become placeholders or go; a page with none takes today's path with nothing added.
