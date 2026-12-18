@@ -78,6 +78,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// <item><c>/amp/{language}/…</c>: the post's AMP page, or 301 to its page while the tenant's AMP is off;</item>
 /// <item><c>/{language}/</c>, <c>/{language}/{term-slug}</c>, <c>/{language}{tagPrefix}/{slug}</c>: the home, section and
 /// tag pages, <c>?page=2</c> and on;</item>
+/// <item><c>/{language}/{urlPrefix}</c>: the list page of a post kind that has one, where no section or tag page is;</item>
 /// <item>any other address: a post (Content answers 301 for old addresses and <c>?lang=</c>), or 410, or 404;
 /// <c>?format={key}</c>: the post in one of the site's formats (a variant, never indexed). A post's web page gets the
 /// display ads of the Ads Server (<see cref="AdsInjection"/>), never failing for them.</item>
@@ -160,14 +161,18 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // The language in its own letters (/EN/ → /en/), the home page with its slash, the others without.
             if (segments[0] != language || trailing != (list.Kind == SiteListKind.All))
                 return Redirect(canonical + PageQuery(request.Page));
-            return await ListPageAsync(request, lang, settings, urls, language, list.Kind, list.Subject, ct);
+            return await ListPageAsync(request, lang, settings, urls, language, list.Kind, list.Subject, ct, segments);
         }
 
         if (segments.Length < 2) return NotFound(request, lang);
         if (trailing) return Redirect(SiteAddress.Encode("/" + path) + (request.Query is { Length: > 0 } q ? "?" + q : ""));
-        return request.Format is not null
-            ? await VariantAsync(request, lang, settings, urls, "/" + path, ct)
-            : await PostAsync(request, lang, settings, urls, "/" + path, ct);
+        if (request.Format is not null) return await VariantAsync(request, lang, settings, urls, "/" + path, ct);
+        var answer = await PostAsync(request, lang, settings, urls, "/" + path, ct);
+        // A kind's prefix with a slash in it looks like a post's address: its list, when no post is there.
+        return answer.Status == 404 && segments.Length > 2 && settings.LanguageOf(segments[0]) is { } culture
+               && await KindAtAsync(segments, ct) is { } kind
+            ? await KindListAsync(request, lang, settings, urls, segments, culture, kind, ct)
+            : answer;
     }
 
     // ---- hosts --------------------------------------------------------------------------------------------------------
@@ -314,8 +319,25 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         SiteListKind.Term => SiteAddress.Encode($"/{language}/{subject}"),
         SiteListKind.Concept => SiteAddress.Encode($"/{language}{settings.TagPrefix}/{subject}"),
         SiteListKind.Author => SiteAddress.Encode($"/{language}/{AuthorsSegment}/{subject}"),
+        SiteListKind.PostKind => SiteAddress.Encode($"/{language}/{subject}"), // the kind's URL prefix
         _ => SiteUrls.Home(language)
     };
+
+    /// <summary>The post kind whose list page is at <c>{language}/{urlPrefix}</c>, if any.</summary>
+    private async Task<SitePostKind?> KindAtAsync(string[] segments, CancellationToken ct)
+    {
+        var prefix = string.Join('/', segments[1..]);
+        return (await source.ListKindsAsync(ct)).FirstOrDefault(k => k.UrlPrefix == prefix);
+    }
+
+    private Task<SiteResponse> KindListAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls, string[] segments,
+        string folder, SitePostKind kind, CancellationToken ct)
+    {
+        // The same rules as for the other lists: the language in its own letters, no trailing slash.
+        if (segments[0] != folder || request.Path.EndsWith('/'))
+            return Task.FromResult(Redirect(ListPath(settings, SiteListKind.PostKind, folder, kind.UrlPrefix) + PageQuery(request.Page)));
+        return ListPageAsync(request, lang, settings, urls, folder, SiteListKind.PostKind, kind.UrlPrefix, ct, postKind: kind);
+    }
 
     private static string PageQuery(int page) => page > 1 ? "?page=" + page.ToString(CultureInfo.InvariantCulture) : "";
 
@@ -328,12 +350,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         : null;
 
     /// <summary>
-    /// The home, a section or a tag page: a page of Content's list in the language, each post in the site's list display,
+    /// The home, a section, a tag or a post kind's page: a page of Content's list in the language, each post in the site's list display,
     /// with Module.Seo's head values (title with " – page 2", description, <c>noindex</c> of a thin tag), its own canonical
     /// address per page, breadcrumbs, JSON-LD, the feeds and, on the home page, the page in the other languages.
     /// </summary>
     private async Task<SiteResponse> ListPageAsync(SiteRequest request, string? lang, SiteSettings settings, SiteUrls urls,
-        string language, SiteListKind kind, string? subject, CancellationToken ct)
+        string language, SiteListKind kind, string? subject, CancellationToken ct, string[]? segments = null,
+        SitePostKind? postKind = null)
     {
         // ?lang= names another language: the same page there.
         if (settings.LanguageOf(lang) is { } asked && asked != language)
@@ -346,24 +369,30 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var o = options.CurrentValue;
         var pageSize = Math.Clamp(o.ListPageSize, 1, 100);
         var display = string.IsNullOrWhiteSpace(o.ListDisplay) ? "card" : o.ListDisplay.Trim();
-        var list = await source.ListAsync(new SiteListQuery(language, kind, subject, page, pageSize, display), ct);
-        if (list is null || (kind != SiteListKind.All && list.Subject is null)) return NotFound(request, lang);
+        var list = await source.ListAsync(new SiteListQuery(language, kind, postKind?.Key ?? subject, page, pageSize, display), ct);
+        // No section, tag or author page with something on it at this address: a post kind's list may be there.
+        if (segments is not null && kind != SiteListKind.All && (list?.Subject is null || list.Total == 0)
+            && await KindAtAsync(segments, ct) is { } atPath)
+            return await KindListAsync(request, lang, settings, urls, segments, language, atPath, ct);
+        if (list is null || (kind is not (SiteListKind.All or SiteListKind.PostKind) && list.Subject is null)) return NotFound(request, lang);
         // An id, or the slug in other letters: the page at the subject's own slug.
         if (list.Subject is { } named && named.Slug != subject && SiteAddress.Segments(named.Slug) is [_])
             return Redirect(ListPath(settings, kind, language, named.Slug) + PageQuery(page));
         // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed). An
         // author's page stands without posts: it says who they are.
-        if (list.Items.Count == 0 && (page > 1 || kind is SiteListKind.Term or SiteListKind.Concept)) return NotFound(request, lang);
+        if (list.Items.Count == 0 && (page > 1 || kind is SiteListKind.Term or SiteListKind.Concept or SiteListKind.PostKind))
+            return NotFound(request, lang);
 
         var text = SiteText.For(language);
         var homeHead = await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct);
         var siteName = homeHead?.Title ?? request.SiteName ?? request.Host ?? "";
-        var name = list.Subject?.Name;
+        var name = postKind?.NameIn(language) ?? list.Subject?.Name;
         var head = kind == SiteListKind.All && page == 1
             ? homeHead
             : await seo.HeadAsync(settings, kind switch
             {
-                SiteListKind.Term => new SeoHeadQuery(SeoHeadQuery.Section, language, page, name, list.Subject?.Description),
+                SiteListKind.Term or SiteListKind.PostKind => new SeoHeadQuery(SeoHeadQuery.Section, language, page, name,
+                    list.Subject?.Description),
                 SiteListKind.Concept => new SeoHeadQuery(SeoHeadQuery.Tag, language, page, name, list.Subject?.Description, list.Subject?.Id),
                 _ => new SeoHeadQuery(SeoHeadQuery.Home, language, page)
             }, ct);
@@ -396,7 +425,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteListKind.Concept => (WidgetsQuery.Tag, WidgetAreas.TagSidebar),
             _ => (WidgetsQuery.Home, WidgetAreas.HomeSidebar)
         };
-        var listWidgets = widgets is null || kind == SiteListKind.Author ? null
+        var listWidgets = widgets is null || kind is SiteListKind.Author or SiteListKind.PostKind ? null
             : await widgets.PageAsync(new WidgetsQuery(widgetKind, language, Section: kind == SiteListKind.Term ? list.Subject?.Id : null), ct);
         var model = new ListPageModel
         {
@@ -418,7 +447,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 ? [.. settings.Languages.Select(l => new Alternate(l, urls.Absolute(l, SiteUrls.Home(l)))),
                     new Alternate(Alternate.Default, urls.Absolute(null, "/"))]
                 : null,
-            Feeds = settings.Seo == SeoState.Active && kind != SiteListKind.Author
+            Feeds = settings.Seo == SeoState.Active && kind is not (SiteListKind.Author or SiteListKind.PostKind)
                 ? [new FeedLink(FeedLink.Rss, (name ?? siteName) + " – RSS", feedPath + "/feed.xml"),
                     new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
                 : [],

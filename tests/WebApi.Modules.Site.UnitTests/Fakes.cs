@@ -36,6 +36,15 @@ public sealed class FakeSource : ISiteSource
     public Exception? ViewFailure { get; set; }
     public Exception? Failure { get; set; }
 
+    /// <summary>The post kinds with a list page (their lists are in <see cref="Lists"/>, the kind's key as subject).</summary>
+    public List<SitePostKind> Kinds { get; } = [];
+
+    public Task<IReadOnlyList<SitePostKind>> ListKindsAsync(CancellationToken ct)
+    {
+        Record("kinds");
+        return Task.FromResult<IReadOnlyList<SitePostKind>>([.. Kinds]);
+    }
+
     public Task<SiteResolution> ResolveAsync(string path, string? culture, CancellationToken ct)
     {
         Record($"resolve {path} {culture}");

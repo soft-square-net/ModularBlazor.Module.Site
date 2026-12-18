@@ -99,6 +99,8 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
 
     private sealed record ListWire(int Page, int PageSize, int Total, SubjectWire? Term, SubjectWire? Concept, List<ListItemWire>? Items, SubjectWire? Author = null);
 
+    private sealed record KindWire(string? Key, string? UrlPrefix, Dictionary<string, string?>? Names);
+
     private sealed record ItemWire(string? PublicId, List<AddressWire>? Addresses, DateTimeOffset UpdatedAt);
 
     private sealed record PageWire(int Total, List<ItemWire>? Items);
@@ -182,8 +184,8 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     }
 
     /// <summary>
-    /// <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}|/authors/{subject}]</c>; null for Content's "no such term or
-    /// concept" (its problem document).
+    /// <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}|/authors/{subject}]</c>, or <c>?kind={subject}</c> for a
+    /// post kind's list; null for Content's "no such term or concept" (its problem document).
     /// </summary>
     public async Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct)
     {
@@ -194,6 +196,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
             SiteListKind.Author => "/authors/" + Uri.EscapeDataString(query.Subject ?? ""),
             _ => ""
         } + $"?page={query.Page}&pageSize={query.PageSize}"
+          + (query.Kind == SiteListKind.PostKind ? "&kind=" + Uri.EscapeDataString(query.Subject ?? "") : "")
           + (query.Display is { Length: > 0 } display ? $"&display={Uri.EscapeDataString(display)}&heading={query.Heading}" : "");
         if (await ReadAsync<ListWire>(Content, url, ct) is not { } list) return null;
         var wire = query.Kind switch { SiteListKind.Concept => list.Concept, SiteListKind.Author => list.Author, _ => list.Term };
@@ -201,9 +204,29 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
             ? new SiteSubject(s.Id!, s.Name!, s.Slug!, s.Description, s.Type, s.SameAs, s.Image,
                 s.Links?.Where(l => l.Label is { Length: > 0 } && IsWebAddress(l.Url)).Select(l => new SiteProfileLink(l.Label!, l.Url!)).ToList())
             : null;
-        return new SiteList(query.Language, list.Page, list.PageSize, list.Total, query.Kind == SiteListKind.All ? null : subject,
+        return new SiteList(query.Language, list.Page, list.PageSize, list.Total,
+            query.Kind is SiteListKind.All or SiteListKind.PostKind ? null : subject,
             [.. (list.Items ?? []).Where(i => i.PublicId is { Length: > 0 } && i.Title is not null && SiteAddress.IsSitePath(i.Path))
                 .Select(i => new SiteListEntry(i.PublicId!, i.Title!, i.Summary, i.Path!, i.FirstPublishedAt, i.Html))]);
+    }
+
+    /// <summary>
+    /// <c>GET /public/kinds</c>. Any 404 is an older Content without it (the address falls to its post route, or to
+    /// nothing): no kind has a list page, and the site is as before.
+    /// </summary>
+    public async Task<IReadOnlyList<SitePostKind>> ListKindsAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(Content, "api/content/public/kinds", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return [];
+        if (response.StatusCode != HttpStatusCode.OK) throw Failure(Content, response);
+        List<KindWire>? kinds;
+        try { kinds = JsonSerializer.Deserialize<List<KindWire>>(await response.Content.ReadAsByteArrayAsync(ct), Json); }
+        catch (JsonException e) { throw new SiteSourceException($"{Content} answered something that is not the expected JSON.", e); }
+        return [.. (kinds ?? throw Unexpected(Content, "nothing"))
+            .Select(k => (k.Key, Prefix: k.UrlPrefix?.Trim('/'), k.Names))
+            .Where(k => k.Key is { Length: > 0 } && k.Prefix is { Length: > 0 } && SiteAddress.Segments(k.Prefix) is not null)
+            .Select(k => new SitePostKind(k.Key!, k.Prefix!,
+                (k.Names ?? []).Where(n => n.Value is { Length: > 0 }).ToDictionary(n => n.Key, n => n.Value!)))];
     }
 
     private static bool IsWebAddress(string? url) =>
