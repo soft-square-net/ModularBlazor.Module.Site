@@ -152,6 +152,14 @@ Readers; without one, `Site:Formats:*` apply.
 On the default template the page's Content-Security-Policy then also allows the module's own script, the variants'
 stylesheets, fonts, images and media, and (measure only) the beacon's origin. Designed pages carry no policy of the site.
 
+## Video player
+
+A post page (web, never AMP) whose HTML has a video shown "as video-player" (`data-mud="video"`, written by
+DynamicFields' renderer) gets one module script in its head, MudTail's video player, site edition, served by
+UI.MudTail: `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.video.site.js`. The site's own page's policy then
+allows `'self'` scripts and `https:` media. Without that script (an older host) the page keeps the browser's player.
+An HLS or DASH stream from another host is not covered by that policy's `connect-src`.
+
 ## Display ads
 
 A tenant with the **Ads Server** (`ModularBlazor.Modules.Ads.Server`) gets Google Ad Manager display ads on its post

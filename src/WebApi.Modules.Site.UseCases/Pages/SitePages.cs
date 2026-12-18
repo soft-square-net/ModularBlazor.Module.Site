@@ -603,6 +603,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
+        // MudTail's player where a display asks for it. The site's own page allows no script unless its policy says so.
+        if (!amp && VideoScript.Needed(html))
+        {
+            html = VideoScript.Inject(html);
+            if (csp is not null) csp = FormatScript.PageCsp(chooser?.Beacon is { } videoBeacon ? new Uri(videoBeacon) : null);
+        }
         // A designed page gets the list after its body unless it lists related posts itself; its layout is the design's, so
         // there is no sidebar there. (The site's own page holds its widgets already.)
         // A design that holds a post.after-body marker has placed that list itself: the default one is not added as well.
