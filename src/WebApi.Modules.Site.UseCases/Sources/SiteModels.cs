@@ -79,13 +79,15 @@ public enum SiteListKind
 {
     All,
     Term,
-    Concept
+    Concept,
+    /// <summary>The posts of one published author (their page).</summary>
+    Author
 }
 
 /// <summary>
 /// A page of a public list (Content: <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>), newest first.
 /// </summary>
-/// <param name="Subject">The term's or concept's id or slug, for <see cref="SiteListKind.Term"/> and <see cref="SiteListKind.Concept"/>.</param>
+/// <param name="Subject">The term's or concept's id or slug, or the author's address; null for <see cref="SiteListKind.All"/>.</param>
 /// <param name="Display">The list display each item's HTML is rendered with (<c>card</c>, <c>teaser</c>, <c>list-item</c>); null: no HTML.</param>
 /// <param name="Heading">The heading level of each item's title, 2 to 6.</param>
 public sealed record SiteListQuery(string Language, SiteListKind Kind = SiteListKind.All, string? Subject = null, int Page = 1,
@@ -96,7 +98,10 @@ public sealed record SiteListQuery(string Language, SiteListKind Kind = SiteList
 /// concept's (its schema.org type, links to Wikidata and Wikipedia).
 /// </summary>
 public sealed record SiteSubject(string Id, string Name, string Slug, string? Description = null, string? Type = null,
-    IReadOnlyList<string>? SameAs = null);
+    IReadOnlyList<string>? SameAs = null, string? Image = null, IReadOnlyList<SiteProfileLink>? Links = null);
+
+/// <summary>A link an author page shows.</summary>
+public sealed record SiteProfileLink(string Label, string Url);
 
 /// <summary>A post of a list: its address in the list's language and, when a display was asked, its HTML.</summary>
 public sealed record SiteListEntry(string PublicId, string Title, string? Summary, string Path, DateTimeOffset PublishedAt,

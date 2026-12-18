@@ -99,6 +99,9 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     }
 
     /// <summary>The CSS of the site's list pages, besides the page's.</summary>
+    private const string AuthorCss =
+        ".site-photo{border-radius:50%;object-fit:cover}.site-links{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:1rem}";
+
     private const string ListCss =
         "main.site-listing{max-width:64rem}" +
         ".site-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;max-width:64rem;margin-inline:auto;padding:.75rem 1rem 0}" +
@@ -124,7 +127,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("<link rel=\"alternate\" type=\"").Append(feed.Type).Append("\" title=\"").Append(Encode(feed.Title))
                 .Append("\" href=\"").Append(Encode(feed.Href)).Append("\">");
         html.Append(page.JsonLd);
-        html.Append("<style>").Append(Css).Append(ListCss).Append(page.Widgets?.Html(page.SidebarArea) is not null || page.Widgets?.Html(WidgetAreas.HomeAfterList) is not null ? WidgetCss : "").Append("</style></head><body>");
+        html.Append("<style>").Append(Css).Append(ListCss).Append(page.Photo is null && page.Links is null ? "" : AuthorCss).Append(page.Widgets?.Html(page.SidebarArea) is not null || page.Widgets?.Html(WidgetAreas.HomeAfterList) is not null ? WidgetCss : "").Append("</style></head><body>");
         var text = SiteText.For(page.Culture);
         html.Append("<header class=\"site-head\"><a class=\"site-name\" href=\"").Append(Encode(page.HomeHref)).Append("\">")
             .Append(Encode(page.SiteName)).Append("</a>");
@@ -149,8 +152,19 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
         var sidebar = page.Widgets?.Html(page.SidebarArea);
         if (sidebar is not null) html.Append("<div class=\"site-layout\">");
-        html.Append("<main class=\"site-listing\"><h1>").Append(Encode(page.Heading)).Append("</h1>");
+        html.Append("<main class=\"site-listing\">");
+        // An author's page: the photo before the name, the links after the biography.
+        if (page.Photo is { Length: > 0 } photo)
+            html.Append("<img class=\"site-photo\" src=\"").Append(Encode(photo)).Append("\" alt=\"\" width=\"96\" height=\"96\">");
+        html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
         if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
+        if (page.Links is { Count: > 0 } links)
+        {
+            html.Append("<ul class=\"site-links\">");
+            foreach (var link in links)
+                html.Append("<li><a rel=\"me nofollow\" href=\"").Append(Encode(link.Url)).Append("\">").Append(Encode(link.Label)).Append("</a></li>");
+            html.Append("</ul>");
+        }
         html.Append("<ul class=\"site-list\">");
         foreach (var item in page.Items)
         {
@@ -353,6 +367,9 @@ public sealed class ListPageModel
     public required string Heading { get; init; }
     /// <summary>The section's or tag's description, shown under the heading.</summary>
     public string? Intro { get; init; }
+    /// <summary>An author's photo and links (author pages only).</summary>
+    public string? Photo { get; init; }
+    public IReadOnlyList<SiteProfileLink>? Links { get; init; }
     public required string Canonical { get; init; }
     public bool NoIndex { get; init; }
     public required IReadOnlyList<SiteListEntry> Items { get; init; }

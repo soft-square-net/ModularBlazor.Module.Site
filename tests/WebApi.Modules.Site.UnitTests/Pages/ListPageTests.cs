@@ -52,6 +52,47 @@ public sealed partial class ListPageTests
         Golden.Match(golden, page.Body);
     }
 
+    private static readonly SiteSubject Mona = new("mona-ali", "Mona Ali", "mona-ali", "Writes about cities.", "Person",
+        ["https://example.org/mona"], "https://api.example.com/mona.jpg", [new SiteProfileLink("Website", "https://example.org/mona")]);
+
+    [Fact]
+    public async Task AnAuthorsPageShowsWhoTheyAreAndTheirPosts()
+    {
+        _source.Lists[("en", SiteListKind.Author, "mona-ali")] = Samples.List("en", 2, Mona);
+
+        var page = await Get("en/authors/mona-ali");
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("<title>Mona Ali – Daily</title>");
+        page.Body.ShouldContain("<link rel=\"canonical\" href=\"https://news.example/en/authors/mona-ali\">");
+        page.Body.ShouldContain("<img class=\"site-photo\" src=\"https://api.example.com/mona.jpg\" alt=\"\" width=\"96\" height=\"96\"><h1>Mona Ali</h1>");
+        page.Body.ShouldContain("<p class=\"site-intro\">Writes about cities.</p>");
+        page.Body.ShouldContain("<a rel=\"me nofollow\" href=\"https://example.org/mona\">Website</a>");
+        page.Body.ShouldContain("\"@type\":\"Person\"");
+        page.Body.ShouldContain("data-df-display=\"card\"");
+        page.Body.ShouldNotContain("application/rss+xml");
+    }
+
+    [Fact]
+    public async Task AnAuthorWithoutPostsStillHasAPageAndAnUnknownOneHasNone()
+    {
+        _source.Lists[("en", SiteListKind.Author, "mona-ali")] = Samples.List("en", 0, Mona);
+
+        (await Get("en/authors/mona-ali")).Status.ShouldBe(200);
+        (await Get("en/authors/nobody")).Status.ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task ABylinesOwnLinkGoesToTheAuthorsAddress()
+    {
+        _source.Lists[("en", SiteListKind.Author, "منى-علي")] = Samples.List("en", 1, Mona);
+
+        var page = await Get("en/authors/منى-علي");
+
+        page.Status.ShouldBe(301);
+        page.Location.ShouldBe("/en/authors/mona-ali");
+    }
+
     [Fact]
     public async Task TheHomePageHasItsHeadItsLanguagesFeedsAndTheSitesJsonLd()
     {

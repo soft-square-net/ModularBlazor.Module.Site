@@ -90,12 +90,14 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
 
     private sealed record AddressWire(string? Culture, string? Path);
 
-    private sealed record SubjectWire(string? Id, string? Name, string? Slug, string? Description, string? Type, List<string>? SameAs);
+    private sealed record SubjectWire(string? Id, string? Name, string? Slug, string? Description, string? Type, List<string>? SameAs,
+        string? Image = null, List<LinkWire>? Links = null);
+    private sealed record LinkWire(string? Label, string? Url);
 
     private sealed record ListItemWire(string? PublicId, string? Title, string? Summary, DateTimeOffset FirstPublishedAt, string? Path,
         string? Html);
 
-    private sealed record ListWire(int Page, int PageSize, int Total, SubjectWire? Term, SubjectWire? Concept, List<ListItemWire>? Items);
+    private sealed record ListWire(int Page, int PageSize, int Total, SubjectWire? Term, SubjectWire? Concept, List<ListItemWire>? Items, SubjectWire? Author = null);
 
     private sealed record ItemWire(string? PublicId, List<AddressWire>? Addresses, DateTimeOffset UpdatedAt);
 
@@ -180,7 +182,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     }
 
     /// <summary>
-    /// <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>; null for Content's "no such term or
+    /// <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}|/authors/{subject}]</c>; null for Content's "no such term or
     /// concept" (its problem document).
     /// </summary>
     public async Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct)
@@ -189,17 +191,23 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         {
             SiteListKind.Term => "/terms/" + Uri.EscapeDataString(query.Subject ?? ""),
             SiteListKind.Concept => "/concepts/" + Uri.EscapeDataString(query.Subject ?? ""),
+            SiteListKind.Author => "/authors/" + Uri.EscapeDataString(query.Subject ?? ""),
             _ => ""
         } + $"?page={query.Page}&pageSize={query.PageSize}"
           + (query.Display is { Length: > 0 } display ? $"&display={Uri.EscapeDataString(display)}&heading={query.Heading}" : "");
         if (await ReadAsync<ListWire>(Content, url, ct) is not { } list) return null;
-        var subject = (query.Kind == SiteListKind.Concept ? list.Concept : list.Term) is { Id.Length: > 0, Name.Length: > 0, Slug.Length: > 0 } s
-            ? new SiteSubject(s.Id!, s.Name!, s.Slug!, s.Description, s.Type, s.SameAs)
+        var wire = query.Kind switch { SiteListKind.Concept => list.Concept, SiteListKind.Author => list.Author, _ => list.Term };
+        var subject = wire is { Id.Length: > 0, Name.Length: > 0, Slug.Length: > 0 } s
+            ? new SiteSubject(s.Id!, s.Name!, s.Slug!, s.Description, s.Type, s.SameAs, s.Image,
+                s.Links?.Where(l => l.Label is { Length: > 0 } && IsWebAddress(l.Url)).Select(l => new SiteProfileLink(l.Label!, l.Url!)).ToList())
             : null;
         return new SiteList(query.Language, list.Page, list.PageSize, list.Total, query.Kind == SiteListKind.All ? null : subject,
             [.. (list.Items ?? []).Where(i => i.PublicId is { Length: > 0 } && i.Title is not null && SiteAddress.IsSitePath(i.Path))
                 .Select(i => new SiteListEntry(i.PublicId!, i.Title!, i.Summary, i.Path!, i.FirstPublishedAt, i.Html))]);
     }
+
+    private static bool IsWebAddress(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
 
     private SitePost Post(PostWire post)
     {
