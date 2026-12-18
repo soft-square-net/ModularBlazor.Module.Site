@@ -81,13 +81,30 @@ public enum SiteListKind
     Term,
     Concept,
     /// <summary>The posts of one published author (their page).</summary>
-    Author
+    Author,
+    /// <summary>The posts of one post kind (content type) that has a list page.</summary>
+    PostKind
+}
+
+/// <summary>A post kind with a public list page (Content: <c>GET /public/kinds</c>), at <c>/{language}/{UrlPrefix}</c>.</summary>
+/// <param name="Key">The kind's key (<c>post.recipe</c>).</param>
+/// <param name="UrlPrefix">Without surrounding slashes; it may hold one.</param>
+/// <param name="Names">The kind's name by language.</param>
+public sealed record SitePostKind(string Key, string UrlPrefix, IReadOnlyDictionary<string, string> Names)
+{
+    /// <summary>The name in the language, else the English one, else the key.</summary>
+    public string NameIn(string language) => Find(language) ?? Find("en") ?? Key;
+
+    private string? Find(string language) => Names
+        .FirstOrDefault(n => n.Key.Equals(language, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(n.Value)).Value;
 }
 
 /// <summary>
-/// A page of a public list (Content: <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>), newest first.
+/// A page of a public list (Content: <c>GET /public/lists/{language}[/terms/{subject}|/concepts/{subject}]</c>, or
+/// <c>?kind={subject}</c>), newest first.
 /// </summary>
-/// <param name="Subject">The term's or concept's id or slug, or the author's address; null for <see cref="SiteListKind.All"/>.</param>
+/// <param name="Subject">The term's or concept's id or slug, the author's address, or the post kind's key; null for
+/// <see cref="SiteListKind.All"/>.</param>
 /// <param name="Display">The list display each item's HTML is rendered with (<c>card</c>, <c>teaser</c>, <c>list-item</c>); null: no HTML.</param>
 /// <param name="Heading">The heading level of each item's title, 2 to 6.</param>
 public sealed record SiteListQuery(string Language, SiteListKind Kind = SiteListKind.All, string? Subject = null, int Page = 1,
@@ -107,7 +124,8 @@ public sealed record SiteProfileLink(string Label, string Url);
 public sealed record SiteListEntry(string PublicId, string Title, string? Summary, string Path, DateTimeOffset PublishedAt,
     string? Html = null);
 
-/// <summary>A page of a public list and what it is about (null for <see cref="SiteListKind.All"/>).</summary>
+/// <summary>A page of a public list and what it is about (null for <see cref="SiteListKind.All"/> and
+/// <see cref="SiteListKind.PostKind"/>).</summary>
 public sealed record SiteList(string Language, int Page, int PageSize, int Total, SiteSubject? Subject, IReadOnlyList<SiteListEntry> Items)
 {
     /// <summary>How many pages the list has (at least one).</summary>

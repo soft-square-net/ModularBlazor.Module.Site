@@ -273,6 +273,37 @@ public sealed class ContentSiteSourceTests
     }
 
     [Fact]
+    public async Task TheKindsWithAListPageAndAKindsListAreRead()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """[{"key":"post.recipe","urlPrefix":"/recipes/","names":{"en":"Recipes"}},{"key":"post.x","urlPrefix":null}]""");
+
+        var kind = (await Source().ListKindsAsync(Ct)).ShouldHaveSingleItem();
+
+        kind.Key.ShouldBe("post.recipe");
+        kind.UrlPrefix.ShouldBe("recipes");
+        kind.NameIn("en").ShouldBe("Recipes");
+        _gateway.Requests[0].RequestUri!.PathAndQuery.ShouldBe("/api/content/public/kinds");
+
+        _gateway.Answer(HttpStatusCode.OK, """{"page":1,"pageSize":20,"total":0,"items":[]}""");
+        var list = await Source().ListAsync(new SiteListQuery("en", SiteListKind.PostKind, "post.recipe"), Ct);
+        list!.Subject.ShouldBeNull();
+        _gateway.Requests[^1].RequestUri!.PathAndQuery.ShouldBe("/api/content/public/lists/en?page=1&pageSize=20&kind=post.recipe");
+    }
+
+    [Theory]
+    [InlineData("""{"status":404}""", "application/problem+json")]
+    [InlineData("", null)]
+    public async Task AContentWithoutKindsHasNone(string body, string? type)
+    {
+        _gateway.Answer(HttpStatusCode.NotFound, body, type);
+
+        (await Source().ListKindsAsync(Ct)).ShouldBeEmpty();
+
+        _gateway.Answer(HttpStatusCode.InternalServerError, "");
+        await Should.ThrowAsync<SiteSourceException>(() => Source().ListKindsAsync(Ct));
+    }
+
+    [Fact]
     public async Task AnUnreachableOrSlowGatewayIsAFailure()
     {
         _gateway.Failure = new HttpRequestException("refused");

@@ -9,7 +9,8 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 /// <item><see cref="GetPostAsync"/>: <c>GET /v1/posts/{publicId}?culture=</c> (404: null);</item>
 /// <item><see cref="GetViewAsync"/>: <c>GET /v1/posts/{publicId}/html|amp?culture=</c> (404: null, no such view);</item>
 /// <item><see cref="ListPublishedAsync"/>: the entries of <c>GET /v1/sitemap.xml</c>, a page at a time;</item>
-/// <item><see cref="ListAsync"/>: its lists by language, section and tag.</item>
+/// <item><see cref="ListAsync"/>: its lists by language, section and tag;</item>
+/// <item><see cref="ListKindsAsync"/>: empty until Readers has lists by post kind.</item>
 /// </list>
 /// Every method throws <see cref="SiteSourceException"/> when it cannot answer.
 /// </summary>
@@ -43,4 +44,7 @@ public interface ISiteSource
     /// A page of a public list (the home, section and tag pages); null when the list's term or concept does not exist.
     /// </summary>
     Task<SiteList?> ListAsync(SiteListQuery query, CancellationToken ct);
+
+    /// <summary>The post kinds with a list page; none when the source has no such lists (an older Content).</summary>
+    Task<IReadOnlyList<SitePostKind>> ListKindsAsync(CancellationToken ct);
 }

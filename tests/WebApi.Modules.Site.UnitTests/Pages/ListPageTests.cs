@@ -303,4 +303,83 @@ public sealed partial class ListPageTests
 
     [GeneratedRegex("<script type=\"application/ld\\+json\">(.*?)</script>", RegexOptions.Singleline)]
     private static partial Regex LdScript();
+
+    private void Recipes(string prefix = "recipes", int posts = 2)
+    {
+        _source.Kinds.Add(new SitePostKind("post.recipe", prefix, new Dictionary<string, string> { ["en"] = "Recipes", ["ar"] = "وصفات" }));
+        _source.Lists[("en", SiteListKind.PostKind, "post.recipe")] = Samples.List("en", posts);
+        _source.Lists[("ar", SiteListKind.PostKind, "post.recipe")] = Samples.List("ar", posts);
+    }
+
+    [Theory]
+    [InlineData("en/recipes", "Recipes")]
+    [InlineData("ar/recipes", "وصفات")]
+    public async Task AKindWithAListPageHasOneAtItsPrefix(string path, string name)
+    {
+        Recipes();
+
+        var page = await Get(path);
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain($"<h1>{name}</h1>");
+        page.Body.ShouldContain($"<link rel=\"canonical\" href=\"https://news.example/{path}\">");
+        page.Body.ShouldContain("data-df-display=\"card\"");
+        page.Body.ShouldContain("\"@type\":\"CollectionPage\"");
+        page.Body.ShouldNotContain("application/rss+xml");
+    }
+
+    [Fact]
+    public async Task AKindsNameFallsBackToEnglishThenItsKey()
+    {
+        var kind = new SitePostKind("post.recipe", "recipes", new Dictionary<string, string> { ["EN"] = "Recipes" });
+
+        kind.NameIn("ar").ShouldBe("Recipes");
+        (kind with { Names = new Dictionary<string, string>() }).NameIn("ar").ShouldBe("post.recipe");
+    }
+
+    [Fact]
+    public async Task ASectionOrTagPageAtTheSamePathWins()
+    {
+        Recipes("politics");
+        _source.Kinds.Add(new SitePostKind("post.recipe", "tags/cairo-metro", new Dictionary<string, string>()));
+
+        (await Get("en/politics")).Body.ShouldContain("<h1>Politics</h1>");
+        (await Get("en/tags/cairo-metro")).Body.ShouldContain("<h1>Cairo Metro</h1>");
+        // Past the section's last page it is still the section's address.
+        (await Get("en/politics", page: "9")).Status.ShouldBe(404);
+        _source.Calls.ShouldNotContain("kinds");
+    }
+
+    [Fact]
+    public async Task AKindsPagesAreNumberedAndItsAddressWrittenOneWay()
+    {
+        Recipes(posts: 3);
+
+        var second = await Get("en/recipes", page: "2", pageSize: 2);
+        second.Status.ShouldBe(200);
+        second.Body.ShouldContain("<link rel=\"canonical\" href=\"https://news.example/en/recipes?page=2\">");
+        (await Get("en/recipes", page: "3", pageSize: 2)).Status.ShouldBe(404);
+        (await Get("EN/recipes")).Location.ShouldBe("/en/recipes");
+        (await Get("en/recipes/")).Location.ShouldBe("/en/recipes");
+        (await Get("en/recipes", lang: "ar")).Location.ShouldBe("/ar/recipes");
+    }
+
+    [Fact]
+    public async Task APrefixWithASlashListsUnlessAPostIsThere()
+    {
+        Recipes("food/recipes");
+
+        (await Get("en/food/recipes")).Body.ShouldContain("<h1>Recipes</h1>");
+        _source.Publish(Samples.Post(path: "/en/food/recipes"));
+        (await Get("en/food/recipes")).Body.ShouldNotContain("<h1>Recipes</h1>");
+    }
+
+    [Fact]
+    public async Task AKindWithoutPostsAndAnUnknownPrefixAreNotFound()
+    {
+        Recipes(posts: 0);
+
+        (await Get("en/recipes")).Status.ShouldBe(404);
+        (await Get("en/videos")).Status.ShouldBe(404);
+    }
 }

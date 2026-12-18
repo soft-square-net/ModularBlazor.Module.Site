@@ -40,6 +40,12 @@ public sealed class CachingSiteSource(ISiteSource source, SiteCache cache, ICach
             list => list!.Items.Sum(i => 200 + i.Title.Length + (i.Summary?.Length ?? 0) + i.Path.Length + (i.Html?.Length ?? 0)),
             token => source.ListAsync(query, token), ct);
 
+    /// <summary>A change of the kinds raises no event: it shows after the cache's lifetime.</summary>
+    public Task<IReadOnlyList<SitePostKind>> ListKindsAsync(CancellationToken ct) =>
+        CachedAsync("kinds", null, "",
+            kinds => kinds.Sum(k => 100 + k.Key.Length + k.UrlPrefix.Length + k.Names.Sum(n => n.Key.Length + n.Value.Length)),
+            source.ListKindsAsync, ct);
+
     private async Task<T> CachedAsync<T>(string kind, string? culture, string id, Func<T, int> size,
         Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
