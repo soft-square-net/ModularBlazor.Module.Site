@@ -230,6 +230,22 @@ public sealed class ContentSiteSourceTests
     }
 
     [Fact]
+    public async Task AnAuthorsListCarriesWhoTheyAreAndOnlyWebLinks()
+    {
+        _gateway.Answer(HttpStatusCode.OK, """
+            {"language":"en","page":1,"pageSize":20,"total":0,"items":[],
+             "author":{"id":"mona-ali","name":"Mona Ali","slug":"mona-ali","type":"Person","image":"https://api.example.com/mona.jpg",
+                       "links":[{"label":"Website","url":"https://example.org/mona"},{"label":"Bad","url":"javascript:alert(1)"}]}}
+            """);
+
+        var list = await Source().ListAsync(new SiteListQuery("en", SiteListKind.Author, "mona-ali"), Ct);
+
+        _gateway.Requests[0].RequestUri!.PathAndQuery.ShouldBe("/api/content/public/lists/en/authors/mona-ali?page=1&pageSize=20");
+        list!.Subject!.Image.ShouldBe("https://api.example.com/mona.jpg");
+        list.Subject.Links.ShouldBe([new SiteProfileLink("Website", "https://example.org/mona")]);
+    }
+
+    [Fact]
     public async Task AListIsReadWithItsDisplayAndSubject()
     {
         _gateway.Answer(HttpStatusCode.OK, """

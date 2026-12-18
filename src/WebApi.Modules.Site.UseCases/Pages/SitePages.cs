@@ -285,6 +285,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             : null;
     }
 
+    /// <summary>The folder of the authors' pages: <c>/{language}/authors/{address}</c>.</summary>
+    private const string AuthorsSegment = "authors";
+
     // ---- list pages ---------------------------------------------------------------------------------------------------
 
     /// <summary>Which list page a path of a language is: its home (one segment), a section (two), or a tag page.</summary>
@@ -293,6 +296,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         {
             1 => (SiteListKind.All, null),
             _ when IsTagPage(segments, settings) => (SiteListKind.Concept, segments[^1]),
+            3 when segments[1] == AuthorsSegment => (SiteListKind.Author, segments[2]),
             2 => (SiteListKind.Term, segments[1]),
             _ => null
         };
@@ -309,6 +313,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     {
         SiteListKind.Term => SiteAddress.Encode($"/{language}/{subject}"),
         SiteListKind.Concept => SiteAddress.Encode($"/{language}{settings.TagPrefix}/{subject}"),
+        SiteListKind.Author => SiteAddress.Encode($"/{language}/{AuthorsSegment}/{subject}"),
         _ => SiteUrls.Home(language)
     };
 
@@ -346,8 +351,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // An id, or the slug in other letters: the page at the subject's own slug.
         if (list.Subject is { } named && named.Slug != subject && SiteAddress.Segments(named.Slug) is [_])
             return Redirect(ListPath(settings, kind, language, named.Slug) + PageQuery(page));
-        // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed).
-        if (list.Items.Count == 0 && (page > 1 || kind != SiteListKind.All)) return NotFound(request, lang);
+        // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed). An
+        // author's page stands without posts: it says who they are.
+        if (list.Items.Count == 0 && (page > 1 || kind is SiteListKind.Term or SiteListKind.Concept)) return NotFound(request, lang);
 
         var text = SiteText.For(language);
         var homeHead = await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct);
@@ -361,6 +367,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 SiteListKind.Concept => new SeoHeadQuery(SeoHeadQuery.Tag, language, page, name, list.Subject?.Description, list.Subject?.Id),
                 _ => new SeoHeadQuery(SeoHeadQuery.Home, language, page)
             }, ct);
+        if (kind == SiteListKind.Author) head = null; // Module.Seo has no head values for authors yet
         var suffix = page > 1 ? " – " + text.PageOf(page) : "";
         head ??= new SeoHead(name is null ? siteName + suffix : $"{name}{suffix} – {siteName}", list.Subject?.Description, false);
 
@@ -377,7 +384,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 itemList)
             : SiteJsonLd.CollectionPage(
                 new CollectionPageInfo(canonical, name + suffix, list.Subject?.Description, language,
-                    kind == SiteListKind.Concept ? list.Subject : null, homeUrl, siteName),
+                    kind is SiteListKind.Concept or SiteListKind.Author ? list.Subject : null, homeUrl, siteName),
                 itemList,
                 SiteJsonLd.BreadcrumbList([new Crumb(text.Home, homeUrl), new Crumb(name!)]));
 
@@ -389,7 +396,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteListKind.Concept => (WidgetsQuery.Tag, WidgetAreas.TagSidebar),
             _ => (WidgetsQuery.Home, WidgetAreas.HomeSidebar)
         };
-        var listWidgets = widgets is null ? null
+        var listWidgets = widgets is null || kind == SiteListKind.Author ? null
             : await widgets.PageAsync(new WidgetsQuery(widgetKind, language, Section: kind == SiteListKind.Term ? list.Subject?.Id : null), ct);
         var model = new ListPageModel
         {
@@ -411,7 +418,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 ? [.. settings.Languages.Select(l => new Alternate(l, urls.Absolute(l, SiteUrls.Home(l)))),
                     new Alternate(Alternate.Default, urls.Absolute(null, "/"))]
                 : null,
-            Feeds = settings.Seo == SeoState.Active
+            Feeds = settings.Seo == SeoState.Active && kind != SiteListKind.Author
                 ? [new FeedLink(FeedLink.Rss, (name ?? siteName) + " – RSS", feedPath + "/feed.xml"),
                     new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
                 : [],
@@ -419,7 +426,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteName = siteName,
             HomeHref = homePath,
             Widgets = listWidgets,
-            SidebarArea = widgetArea
+            SidebarArea = widgetArea,
+            Photo = kind == SiteListKind.Author ? list.Subject?.Image : null,
+            Links = kind == SiteListKind.Author ? list.Subject?.Links : null
         };
         var html = template.List(model);
         if (!settings.Indexable) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
