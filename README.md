@@ -22,7 +22,7 @@ Paths as a reader sees them on the site's host name:
 | `/robots.txt`, `/sitemap*.xml`, `/.well-known/tdmrep.json`, `/llms.txt`, `/{language}/[{section}/ or tags/{slug}/]feed.xml` and `atom.xml` | **Forwarded to Module.Seo**, its body, type and `Cache-Control` kept. Without Seo: the module's own plain sitemap and robots.txt, and 404 for the rest |
 | `/{path}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
 | `/site-formats.js` | The reader-side format chooser |
-| `/newsletter`, `/newsletter/confirm`, `/newsletter/unsubscribe`, `/newsletter/ad-id` (also under `/ar/…`, `/en/…`) | The [newsletter pages](#newsletter-sign-up) of the Audience service; 404 while `Site:Audience:Enabled` is off |
+| `/newsletter`, `/newsletter/confirm`, `/newsletter/unsubscribe`, `/newsletter/ad-id` (also under `/ar/…`, `/en/…`) | The [newsletter pages](#newsletter-sign-up) of the Audience service. While `Site:Audience:Enabled` is off these are ordinary addresses of the site (a section or post called `newsletter` is served there, else 404) |
 | `/ads.txt`, `/app-ads.txt` | The tenant's ads.txt, from the [Ads Server](#display-ads), on any of its hosts; 404 without it |
 
 The folder is written one way: the language in lower case, the home page with its slash and every other page without
@@ -73,7 +73,7 @@ On every page it serves, the site puts the language folder in the keyword links 
 Content renders them, becomes `/{language}/tags/{slug}`). A page's `Content-Language` is its own `<html lang>`; other
 answers have none.
 
-- **Manual redirects** from `redirects.json` (301, 302, 308 or 410), matched by path, or by path and query when the
+- **Manual redirects** from `redirects.json` (301, 302 or 410), matched by path, or by path and query when the
   rule has one, before anything else. A target that is neither a site path nor an `http(s)` address is ignored.
 - **Hosts**: a page of a language on another host than that language's host goes there (301, path and query kept); any
   other host goes to the primary host. Crawl files are served on each of the site's hosts. Nothing moves while Seo
@@ -137,7 +137,7 @@ address with `?format={key}`, after the page loaded. AMP pages are never persona
 **A variant** (`?format=`) is Content's public render with that display (`/api/content/public/{publicId}/render?display=`),
 answered with `X-Robots-Tag: noindex` and a `noindex` meta; its canonical link stays the post's address. It is cached
 like every other answer (the format is part of the key). `format=full` redirects to the post; a key the site does not
-allow, or one the post's kind has no display for (Content then renders its starter layout), is 404.
+allow is 404. An allowed key the post's kind has no display for is **204** (no content): the script keeps the post's page.
 
 **Modes**, per tenant, set in Module.Readers (Site settings, "Reader formats") and sent in
 `readers.site-settings-changed.v1`. The site keeps its own copy per tenant (table `format_policies`) until it reads from
@@ -184,12 +184,12 @@ page's last answer on this replica is used (none: no ads) and the Ads Server is 
 are cached like Content's (`Site:CacheSeconds`, not dropped by publication events: an ads-off change shows within
 that time).
 
-While ads show, the default template's Content-Security-Policy is widened (`AdsInjection.Csp`): scripts and
-connections from `'self'` (the plugin), `securepubads.g.doubleclick.net` (GPT), `fundingchoicesmessages.google.com`
-(consent), `*.doubleclick.net`, `*.googlesyndication.com` and `adservice.google.com`; frames from
-`tpc.googlesyndication.com`, `*.googlesyndication.com`, `*.doubleclick.net` and the consent tool; images and media over
-https; the reader-formats beacon when it has one. Without ads the policy is unchanged. Designed pages carry no policy
-of the site.
+While ads show, the default template's Content-Security-Policy changes to the nonce-based one Google's Publisher Tag
+supports (`AdsInjection.Csp`), with a fresh nonce on each response: scripts run when they carry the nonce or are loaded by
+one that does (`'strict-dynamic'`; `'unsafe-inline'` and `https:` are there only for browsers without it), and
+`'unsafe-eval'` is allowed. Connections and frames go to any https host, images and media to the site and any https host:
+Google's ad hosts change, so there is no list of them. The reader-formats beacon and the Prebid Server's origin are added
+to `connect-src` (below). Without ads the policy is unchanged. Designed pages carry no policy of the site.
 
 **`/ads.txt` and `/app-ads.txt`** are the Ads Server's `GET /api/ads/public/ads.txt`, its type and `Cache-Control`
 kept, on every host of the tenant without a redirect (crawlers read them per host). 404 without the Ads Server; when it
@@ -233,9 +233,12 @@ script-free HTML fragments for the page's areas (`home.sidebar`, `home.after-lis
 - **The site's own pages** (home, section, tag, and a post without a design) get two columns from 48rem up (the sidebar is the
   second column; below that it follows the content), with logical properties, so Arabic mirrors. The CSS is added only to a page
   that has widgets: **a page without widgets is byte for byte the page without the module.**
-- **A designed post** keeps its design: it gets only `post.after-body`, just before `</body>`, and not when the design already lists
-  related posts (Module.Seo's `seo-related`, the designer's `related-links` block or a `data-widget="related"` widget).
-- **The AMP page** keeps one column: only `post.after-body`, never the sidebar.
+- **A designed post** keeps its design. Where the design has a `widget-area` block for `post.sidebar` or `post.after-body`
+  (`<div class="mud-widget-area" data-widget-area="…">`), that area's widgets go there; a block whose area has none is taken
+  out. Without an `after-body` block, `post.after-body` goes just before `</body>`, unless the design already lists related
+  posts (Module.Seo's `seo-related`, the designer's `related-links` block or a `data-widget="related"` widget). A sidebar
+  shows only where the design has its block.
+- **The AMP page** keeps one column: only `post.after-body`, never the sidebar (a design's sidebar block is taken out).
 - **Every fragment is checked here** whatever the module sent: one with a script, style, frame, form, comment, event handler or
   `javascript:` address, or over 20,000 characters, is dropped.
 - **Widgets fail open**, like ads: without the module (404 or 401 at its route), with `Site:Widgets:Enabled` off, or when it fails,
@@ -245,7 +248,7 @@ script-free HTML fragments for the page's areas (`home.sidebar`, `home.after-lis
 
 ## Newsletter sign-up
 
-With the **Audience service** (`ModularBlazor.Module.Audience`) a tenant's site has four server-rendered pages, in Arabic or English
+With the **Audience service** (`ModularBlazor.Module.Audience`) and `Site:Audience:Enabled` a tenant's site has four server-rendered pages, in Arabic or English
 (the folder, else the browser's language), never indexed, never cached, with `Referrer-Policy: no-referrer` and a Content-Security-Policy
 of their own (`default-src 'none'`, the page's one script by nonce, `connect-src 'self'`):
 
@@ -268,7 +271,7 @@ nothing is logged here: no email, no token. **Ad-ID record:** when the ad-ID box
 `audience:confirmed` (`{ newsletter, adId, wordingVersion }`), `audience:unsubscribed` and `audience:ad-id-withdrawn`, for the page's
 ad-ID script (the MudTail wiring of the next change) to start or clear its identifier.
 
-The feature is **off until `Site:Audience:Enabled` is `true`**, and should stay off until the consent wording (a draft in the Audience
+While it is on, the pages' addresses win over a section or post called `newsletter`. The feature is **off until `Site:Audience:Enabled` is `true`**, and should stay off until the consent wording (a draft in the Audience
 module) has been approved by a lawyer. Without the Audience service the sign-up page and the four calls answer 404; a service that fails: 503.
 
 ## Gateway and tenants
@@ -367,8 +370,8 @@ Set them on the Host Modules page.
 Answers (addresses, redirects, "not here", rendered views, "no design", sitemap pages) are cached in memory, apart per
 tenant and language. Each tenant has one **stamp** in the module's database, and the stamp is part of every cache key.
 `content.post-published.v1`, `content.post-updated.v1`, `content.post-unpublished.v1` and
-`contentdesigner.design-*.v1` give the tenant a new stamp, and so does `readers.site-settings-changed.v1` when its
-reader formats change. That retires everything of the tenant at once, including
+`contentdesigner.design-*.v1` and `dynamicfields.display-published.v1` (Content draws lists and formats with those
+displays) give the tenant a new stamp, and so does `readers.site-settings-changed.v1` when its reader formats change. That retires everything of the tenant at once, including
 redirect sources and the sitemap.
 
 - **Several replicas:** only one replica of a pool receives each event. The stamp is in the database, so the others see
@@ -397,7 +400,8 @@ set `ContentDesigner:SiteBaseUrl` to the site's address and both point here. Ear
 src/WebApi.Modules.Site.Core/             the cache stamp and the takedown record
 src/WebApi.Modules.Site.UseCases/         ISiteSource, the cache, the pages, the default template, the sitemap, the event handler
 src/WebApi.Modules.Site.Infrastructure/   the Content source over HTTP, SiteDbContext, tenant migrations (four providers)
-src/WebApi.Modules.Site.Web/              IRuntimeModule and the one anonymous route, GET and HEAD /api/site/web/{**path}
+src/WebApi.Modules.Site.Web/              IRuntimeModule and the anonymous routes: the pages (GET and HEAD /api/site/web/{**path}),
+                                          /api/site/web/_ads/* and /api/site/web/_audience/*
 tests/                                    unit tests (UseCases) and integration tests (SQLite, a fake gateway, a test server)
 ```
 

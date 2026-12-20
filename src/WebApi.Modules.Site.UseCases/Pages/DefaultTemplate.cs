@@ -125,6 +125,9 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         ".site-intro{color:#444;max-width:42rem}" +
         ".site-list{list-style:none;margin:1.5rem 0;padding:0;display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))}" +
         ".site-list img{max-width:100%;height:auto;display:block}.site-list h2,.site-list h3{font-size:1.15rem;line-height:1.4;margin-block:.5rem .25rem}" +
+        // A card is one link to its post: it reads as text, and only its title is underlined when pointed at or focused.
+        ".site-list a[data-df-node=link]{display:block;color:inherit;text-decoration:none}" +
+        ".site-list a[data-df-node=link]:is(:hover,:focus-visible) :is(h2,h3){text-decoration:underline}" +
         ".site-pager{display:flex;gap:1rem;align-items:center;justify-content:center;margin-block:2rem}" +
         "@media (prefers-color-scheme:dark){.site-intro{color:#bbb}}";
 

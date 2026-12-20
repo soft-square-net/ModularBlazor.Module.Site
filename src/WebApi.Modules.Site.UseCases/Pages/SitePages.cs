@@ -143,7 +143,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 ? Gone(request, lang)
                 : new SiteResponse(manual.Status, null, "", SiteCaching.Revalidate, Location: RedirectTable.Location(manual.To!));
 
-        // The newsletter pages, with or without a language folder (/newsletter, /ar/newsletter/confirm).
+        // The newsletter pages, with or without a language folder (/newsletter, /ar/newsletter/confirm). Off, their addresses
+        // are ordinary ones: a section or a post called "newsletter" is served there.
+        if (options.CurrentValue.Audience.Enabled && audience is not null)
         {
             var folder = segments.Length > 0 ? settings.LanguageOf(segments[0]) : null;
             if (AudiencePages.Match(folder is null ? segments : segments[1..]) is { } audiencePage)
@@ -893,20 +895,19 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     }
 
     /// <summary>
-    /// A newsletter page. Off (<see cref="Audience.AudienceOptions.Enabled"/>) or without the Audience service: 404. The sign-up form
+    /// A newsletter page (only asked for while <see cref="Audience.AudienceOptions.Enabled"/>). Without the Audience service: 404. The sign-up form
     /// shows the service's own consent texts, so what a reader agrees to is what the service records; a service that fails is 503.
     /// The pages are never cached or indexed, and have a policy of their own with a nonce.
     /// </summary>
     private async Task<SiteResponse> AudienceAsync(SiteRequest request, string? lang, SiteSettings settings, AudiencePage page, CancellationToken ct)
     {
         var o = options.CurrentValue.Audience;
-        if (!o.Enabled || audience is null) return NotFound(request, lang);
         var culture = ErrorCulture(request, lang);
         var language = SiteText.DirectionOf(culture) == "rtl" && culture.StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ar" : "en";
         AudienceWording? wording = null;
         if (page == AudiencePage.Signup)
         {
-            wording = await audience.GetWordingAsync(language, ct);
+            wording = await audience!.GetWordingAsync(language, ct);
             if (wording is null) return NotFound(request, lang);
         }
         var token = AudiencePages.IsToken(request.Token) ? request.Token : null;
