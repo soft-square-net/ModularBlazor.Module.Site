@@ -54,7 +54,8 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     /// <param name="ampLink">The AMP page's link, encoded; left out on the AMP page itself and while the tenant's AMP is off.</param>
     /// <param name="alternates">The post in each of its languages (<c>hreflang</c>, then <c>x-default</c>), encoded; also the language switcher.</param>
     public string Post(SitePost post, string culture, bool amp, string canonical, string? ampLink,
-        IReadOnlyList<Alternate>? alternates = null, WidgetsPage? widgets = null)
+        IReadOnlyList<Alternate>? alternates = null, WidgetsPage? widgets = null,
+        IReadOnlyList<IReadOnlyList<LayoutCell>>? layout = null)
     {
         var root = Property(post.Document, "content");
         var summary = Text(post.Summary) ?? Text(root, "description");
@@ -63,14 +64,17 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("<link rel=\"canonical\" href=\"").Append(Encode(canonical)).Append("\">");
         if (!amp && ampLink is not null) html.Append("<link rel=\"amphtml\" href=\"").Append(Encode(ampLink)).Append("\">");
         Alternates(html, alternates);
-        var afterBody = widgets?.Html(WidgetAreas.PostAfterBody);
-        var sidebar = amp ? null : widgets?.Html(WidgetAreas.PostSidebar);
-        Style(html, amp, sidebar is not null || afterBody is not null);
+        // With a template the widgets are where it places them.
+        var afterBody = layout is null ? widgets?.Html(WidgetAreas.PostAfterBody) : null;
+        var sidebar = amp || layout is not null ? null : widgets?.Html(WidgetAreas.PostSidebar);
+        var start = html.Length;
+        if (layout is null) Style(html, amp, sidebar is not null || afterBody is not null);
         // The sidebar is for the web page only; the AMP page keeps one column (it has no room for a second one).
         html.Append("</head><body>");
         if (sidebar is not null) html.Append("<div class=\"site-layout\">");
-        html.Append("<main>");
+        html.Append(layout is null ? "<main>" : "<main class=\"site-listing site-template\">");
         Switcher(html, culture, alternates);
+        var article = html.Length;
         html.Append("<article><h1>").Append(Encode(title)).Append("</h1>");
         var date = post.PublishedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         html.Append("<p class=\"meta\">").Append(Encode(SiteText.For(culture).Published))
@@ -92,6 +96,16 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
 
         Blocks(html, post.Document, 1);
         html.Append("</article>");
+        if (layout is not null)
+        {
+            // The article just written is the main region; the style in the head depends on what the rows hold.
+            var written = html.ToString(article, html.Length - article);
+            html.Length = article;
+            var rows = Rows(layout, SiteText.For(culture), widgets, cell => cell.Append(written), out var hasWidgets);
+            html.Append(rows).Append("</main></body></html>");
+            html.Insert(start, "<style>" + Css + ListCss + LayoutCss + ArticleCss + (hasWidgets ? WidgetCss : "") + "</style>");
+            return html.ToString();
+        }
         if (afterBody is not null) html.Append(afterBody);
         html.Append("</main>");
         if (sidebar is not null) Sidebar(html, culture, sidebar);
@@ -144,13 +158,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("<img class=\"site-photo\" src=\"").Append(Encode(photo)).Append("\" alt=\"\" width=\"96\" height=\"96\">");
         html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
         if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
-        if (page.Links is { Count: > 0 } links)
-        {
-            html.Append("<ul class=\"site-links\">");
-            foreach (var link in links)
-                html.Append("<li><a rel=\"me nofollow\" href=\"").Append(Encode(link.Url)).Append("\">").Append(Encode(link.Label)).Append("</a></li>");
-            html.Append("</ul>");
-        }
+        Links(html, page);
         ListItems(html, page.Items, 2);
         Pager(html, page, text);
         if (page.Widgets?.Html(WidgetAreas.HomeAfterList) is { } afterList) html.Append(afterList);
@@ -159,6 +167,9 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("</body></html>");
         return html.ToString();
     }
+
+    /// <summary>A post laid out by a template keeps a reading width.</summary>
+    private const string ArticleCss = ".site-region>article{max-width:42rem;margin-inline:auto}";
 
     /// <summary>The CSS of a page laid out by a template: rows of 12 columns, stacked on a narrow screen.</summary>
     private const string LayoutCss =
@@ -178,7 +189,32 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     private static string Arranged(StringBuilder html, ListPageModel page, IReadOnlyList<IReadOnlyList<LayoutCell>> layout)
     {
         var text = SiteText.For(page.Culture);
-        var widgets = false;
+        var rows = Rows(layout, text, page.Widgets, cell =>
+        {
+            foreach (var (region, items) in layout.SelectMany(r => r))
+                if (region.Type == RegionTypes.Main) ListItems(cell, items, 2);
+            Pager(cell, page, text);
+        }, out var widgets);
+
+        html.Append("<style>").Append(Css).Append(ListCss).Append(LayoutCss).Append(page.Photo is null && page.Links is null ? "" : AuthorCss)
+            .Append(widgets ? WidgetCss : "").Append("</style></head><body>");
+        Header(html, page, text);
+        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
+        html.Append("<main class=\"site-listing site-template\">");
+        if (page.Photo is { Length: > 0 } photo)
+            html.Append("<img class=\"site-photo\" src=\"").Append(Encode(photo)).Append("\" alt=\"\" width=\"96\" height=\"96\">");
+        html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
+        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
+        Links(html, page);
+        html.Append(rows).Append("</main></body></html>");
+        return html.ToString();
+    }
+
+    /// <summary>The rows of a template; <paramref name="main"/> writes the main region. A region with nothing is left out.</summary>
+    private static StringBuilder Rows(IReadOnlyList<IReadOnlyList<LayoutCell>> layout, SiteText text, WidgetsPage? page,
+        Action<StringBuilder> main, out bool widgets)
+    {
+        widgets = false;
         var rows = new StringBuilder();
         foreach (var row in layout)
         {
@@ -189,15 +225,14 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
                 switch (region.Type)
                 {
                     case RegionTypes.Main:
-                        ListItems(cell, items, 2);
-                        Pager(cell, page, text);
+                        main(cell);
                         break;
                     case RegionTypes.Posts:
                         if (region.Title is { } title) cell.Append("<h2>").Append(Encode(title)).Append("</h2>");
                         ListItems(cell, items, region.Title is null ? 2 : 3);
                         break;
                     case RegionTypes.Widgets:
-                        if (region.Area is not { } area || page.Widgets?.Html(area) is not { } inner) continue;
+                        if (region.Area is not { } area || page?.Html(area) is not { } inner) continue;
                         widgets = true;
                         if (area.EndsWith(".sidebar", StringComparison.Ordinal))
                             cell.Append("<aside class=\"site-sidebar\" aria-label=\"").Append(Encode(text.Sidebar)).Append("\">")
@@ -216,13 +251,16 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             if (cells.Length > 0) rows.Append("<div class=\"site-row\">").Append(cells).Append("</div>");
         }
 
-        html.Append("<style>").Append(Css).Append(ListCss).Append(LayoutCss).Append(widgets ? WidgetCss : "").Append("</style></head><body>");
-        Header(html, page, text);
-        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
-        html.Append("<main class=\"site-listing site-template\"><h1>").Append(Encode(page.Heading)).Append("</h1>");
-        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
-        html.Append(rows).Append("</main></body></html>");
-        return html.ToString();
+        return rows;
+    }
+
+    private static void Links(StringBuilder html, ListPageModel page)
+    {
+        if (page.Links is not { Count: > 0 } links) return;
+        html.Append("<ul class=\"site-links\">");
+        foreach (var link in links)
+            html.Append("<li><a rel=\"me nofollow\" href=\"").Append(Encode(link.Url)).Append("\">").Append(Encode(link.Label)).Append("</a></li>");
+        html.Append("</ul>");
     }
 
     private static void Header(StringBuilder html, ListPageModel page, SiteText text)

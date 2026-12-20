@@ -19,7 +19,10 @@ public interface ISiteTemplatesSource
 /// <summary>The page kinds a template can be made for (the contract with the SiteTemplates module).</summary>
 public static class TemplateKinds
 {
-    public const string Home = "home", Section = "section", Tag = "tag";
+    public const string Home = "home", Section = "section", Tag = "tag", Author = "author", PostKind = "kind";
+
+    /// <summary>A post without a design of its own: the template's main region is the article.</summary>
+    public const string Post = "post";
 }
 
 public static class RegionTypes

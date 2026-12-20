@@ -79,6 +79,74 @@ public class TemplateTests
     }
 
     [Fact]
+    public async Task AnAuthorPageKeepsWhoTheyAreAboveTheRows()
+    {
+        var mona = new SiteSubject("7", "Mona Ali", "mona-ali", "Reports on sport.", Image: "https://img.example/mona.jpg",
+            Links: [new SiteProfileLink("Blog", "https://mona.example")]);
+        _source.Lists[("en", SiteListKind.Author, "mona-ali")] = Samples.List("en", 2, mona);
+        var built = (await Get("en/authors/mona-ali")).Body;
+
+        _templates.Pages["author"] = Layout([new(RegionTypes.Text, 12, Text: "Our writers")], [Main(limit: 2)]);
+        var body = (await Get("en/authors/mona-ali")).Body;
+
+        built.ShouldNotContain("site-template");
+        body.ShouldContain("class=\"site-photo\"");
+        body.ShouldContain("Reports on sport.");
+        body.ShouldContain("https://mona.example");
+        body.ShouldContain(".site-photo{");
+        body.IndexOf("Mona Ali</h1>", StringComparison.Ordinal).ShouldBeLessThan(body.IndexOf("Our writers", StringComparison.Ordinal));
+        body.ShouldContain("story-1");
+    }
+
+    [Fact]
+    public async Task APostTypePageHasItsOwnTemplate()
+    {
+        _source.Kinds.Add(new SitePostKind("post.recipe", "recipes", new Dictionary<string, string> { ["en"] = "Recipes" }));
+        _source.Lists[("en", SiteListKind.PostKind, "post.recipe")] = Samples.List("en", 2);
+        _templates.Pages["kind"] = Layout([Main(8), new(RegionTypes.Text, 4, Text: "Cook at home")]);
+
+        var body = (await Get("en/recipes")).Body;
+
+        body.ShouldContain("Cook at home");
+        body.ShouldContain("site-w8");
+        _templates.Queries.ShouldContain("kind en");
+    }
+
+    [Fact]
+    public async Task APostWithoutADesignIsLaidOutAroundItsArticle()
+    {
+        var post = Samples.Post();
+        _source.Publish(post);
+        _source.Lists[(post.Language!, SiteListKind.All, null)] = Samples.List(post.Language!, 4);
+        _widgets.Page = new WidgetsPage(1, new Dictionary<string, string>
+        {
+            [WidgetAreas.PostSidebar] = "<div class=\"mud-widget\">side</div>",
+            [WidgetAreas.PostAfterBody] = "<div class=\"mud-widget\">after</div>"
+        });
+        var path = post.CanonicalPath!.TrimStart('/');
+        var built = (await Get(path)).Body;
+        (await Plain(path)).Body.ShouldBe(built);
+
+        _templates.Pages["post"] = Layout([new(RegionTypes.Main, 8), new(RegionTypes.Widgets, 4, Area: WidgetAreas.PostSidebar)],
+            [Latest(2, "More")]);
+        var page = await Get(path);
+
+        page.Status.ShouldBe(200);
+        Count(page.Body, "<article>").ShouldBe(1);
+        Count(page.Body, "<h1>").ShouldBe(1);
+        page.Body.ShouldContain("site-region site-w8\"><article>");
+        page.Body.ShouldContain(">side<");
+        page.Body.ShouldNotContain(">after<"); // the template places no widgets under the post
+        page.Body.ShouldContain("More</h2>");
+        page.Body.ShouldNotContain("story-1\">"); // story 1 is this post: no list repeats it
+        page.Body.ShouldContain("story-2");
+        page.Body.ShouldContain("story-3");
+        page.Body.ShouldNotContain("story-4");
+        page.ContentSecurityPolicy.ShouldBe(DefaultTemplate.ListCsp);
+        page.Body.ShouldContain("application/ld+json");
+    }
+
+    [Fact]
     public async Task APostShowsOncePerPage()
     {
         _templates.Pages["home"] = Layout([Latest(2)], [Main()], [Latest(3)]);
