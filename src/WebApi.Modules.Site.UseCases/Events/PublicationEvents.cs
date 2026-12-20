@@ -24,13 +24,19 @@ public static class SiteSubscriptions
     /// <summary>SiteTemplates' word that a tenant's templates changed (<c>sitetemplates.changed.v1</c>): a new stamp too.</summary>
     public const string TemplatesChanged = "sitetemplates.changed.v1";
 
+    /// <summary>
+    /// DynamicFields' word that a display of a field was published or removed (<c>dynamicfields.display-published.v1</c>):
+    /// Content draws the list items and the reader formats with displays, so the tenant's pages get a new stamp.
+    /// </summary>
+    public const string Displays = "dynamicfields.display-published.v1";
+
     /// <summary>The patterns of the manifest's <c>Subscriptions</c>.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite, WidgetsChanged, TemplatesChanged];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, Displays, ReadersSite, WidgetsChanged, TemplatesChanged];
 
     /// <summary>The patterns <see cref="PublicationChangedHandler"/> handles.</summary>
     public static IReadOnlyList<string> Publication { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, WidgetsChanged, TemplatesChanged];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, Displays, WidgetsChanged, TemplatesChanged];
 }
 
 /// <summary>Where the publication events are recorded, in the module's tenant data.</summary>

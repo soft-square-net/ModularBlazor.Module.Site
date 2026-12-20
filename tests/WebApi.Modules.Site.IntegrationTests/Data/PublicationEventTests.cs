@@ -56,6 +56,9 @@ public sealed class PublicationEventTests : IDisposable
         // The additive `outputs` of a design with a page for each view changes nothing about the eviction: one stamp retires every view.
         await Deliver("contentdesigner.design-published.v1", new { publicId = "p1", version = 2, outputs = new[] { "mobile", "desktop" } });
         seen.Add((await Read("p1")).Stamp).ShouldBeTrue();
+        // A display of DynamicFields: Content draws the lists and formats with it.
+        await Deliver("dynamicfields.display-published.v1", new { field = "post.news", display = "card", revision = 2 });
+        seen.Add((await Read("p1")).Stamp).ShouldBeTrue();
 
         // Another tenant's stamp is its own.
         (await Read("p1", "globex")).Stamp.ShouldBe(Guid.Empty);
@@ -102,6 +105,7 @@ public sealed class PublicationEventTests : IDisposable
     [InlineData("content.post-unpublished.v1")]
     [InlineData("contentdesigner.design-published.v1")]
     [InlineData("contentdesigner.design-withdrawn.v1")]
+    [InlineData("dynamicfields.display-published.v1")]
     public void TheManifestSubscribesToWhatChangesTheSite(string type) =>
         new SiteModule().Manifest.Subscriptions.ShouldContain(pattern => IntegrationTypes.Matches(pattern, type));
 
