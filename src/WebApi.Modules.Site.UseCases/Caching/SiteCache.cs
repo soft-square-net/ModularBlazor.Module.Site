@@ -22,6 +22,7 @@ public sealed class SiteCache : IDisposable
     private readonly MemoryCache _entries;
     private readonly ConcurrentDictionary<string, Lazy<Task<object?>>> _pending = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (Guid Stamp, DateTimeOffset ReadAt)> _stamps = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _stampReads = new(StringComparer.Ordinal);
     private readonly IOptionsMonitor<SiteOptions> _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<SiteCache> _log;
@@ -49,8 +50,13 @@ public sealed class SiteCache : IDisposable
         if (_stamps.TryGetValue(tenant, out var known)
             && now - known.ReadAt < TimeSpan.FromSeconds(_options.CurrentValue.StampCheckSeconds))
             return known.Stamp;
+        var gate = _stampReads.GetOrAdd(tenant, _ => new SemaphoreSlim(1, 1));
+        // A request that waited takes what the one before it just read.
+        var waited = !await gate.WaitAsync(0, ct);
+        if (waited) await gate.WaitAsync(ct);
         try
         {
+            if (waited && _stamps.TryGetValue(tenant, out var read) && read.ReadAt >= now) return read.Stamp;
             var stamp = await stamps.ReadAsync(ct);
             _stamps[tenant] = (stamp, now);
             return stamp;
@@ -59,6 +65,10 @@ public sealed class SiteCache : IDisposable
         {
             _log.LogWarning(e, "The site cache stamp of tenant {Tenant} could not be read; the cache is bypassed", tenant);
             return null;
+        }
+        finally
+        {
+            gate.Release();
         }
     }
 

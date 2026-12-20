@@ -39,7 +39,9 @@ public sealed class SiteModule : IRuntimeModule
             ["Site:Formats:Allowed"] = "full,full-visual,full-skim,full-long-read,full-listen",
             ["Site:Formats:BeaconUrl"] = "",
             // Widgets of the home, section, tag and post pages, from the tenant's Widgets module (false: none).
-            ["Site:Widgets:Enabled"] = "true"
+            ["Site:Widgets:Enabled"] = "true",
+            // The layout of the home, section and tag pages, from the tenant's SiteTemplates module (false: the built-in one).
+            ["Site:Templates:Enabled"] = "true"
         },
         // Integration event patterns this module handles: the host binds the module's queue to them at install.
         Subscriptions = SiteSubscriptions.All

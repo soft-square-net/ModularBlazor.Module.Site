@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+using soft.square.net.WebApi.Modules.Site.UseCases.Templates;
 using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -127,8 +128,102 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("<link rel=\"alternate\" type=\"").Append(feed.Type).Append("\" title=\"").Append(Encode(feed.Title))
                 .Append("\" href=\"").Append(Encode(feed.Href)).Append("\">");
         html.Append(page.JsonLd);
+        if (page.Layout is { } layout) return Arranged(html, page, layout);
         html.Append("<style>").Append(Css).Append(ListCss).Append(page.Photo is null && page.Links is null ? "" : AuthorCss).Append(page.Widgets?.Html(page.SidebarArea) is not null || page.Widgets?.Html(WidgetAreas.HomeAfterList) is not null ? WidgetCss : "").Append("</style></head><body>");
         var text = SiteText.For(page.Culture);
+        Header(html, page, text);
+        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
+        var sidebar = page.Widgets?.Html(page.SidebarArea);
+        if (sidebar is not null) html.Append("<div class=\"site-layout\">");
+        html.Append("<main class=\"site-listing\">");
+        // An author's page: the photo before the name, the links after the biography.
+        if (page.Photo is { Length: > 0 } photo)
+            html.Append("<img class=\"site-photo\" src=\"").Append(Encode(photo)).Append("\" alt=\"\" width=\"96\" height=\"96\">");
+        html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
+        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
+        if (page.Links is { Count: > 0 } links)
+        {
+            html.Append("<ul class=\"site-links\">");
+            foreach (var link in links)
+                html.Append("<li><a rel=\"me nofollow\" href=\"").Append(Encode(link.Url)).Append("\">").Append(Encode(link.Label)).Append("</a></li>");
+            html.Append("</ul>");
+        }
+        ListItems(html, page.Items, 2);
+        Pager(html, page, text);
+        if (page.Widgets?.Html(WidgetAreas.HomeAfterList) is { } afterList) html.Append(afterList);
+        html.Append("</main>");
+        if (sidebar is not null) Sidebar(html, page.Culture, sidebar);
+        html.Append("</body></html>");
+        return html.ToString();
+    }
+
+    /// <summary>The CSS of a page laid out by a template: rows of 12 columns, stacked on a narrow screen.</summary>
+    private const string LayoutCss =
+        ".site-row{display:grid;gap:1.5rem;grid-template-columns:minmax(0,1fr);margin-block:1.5rem;align-items:start}" +
+        ".site-region{min-width:0}.site-region>:first-child{margin-block-start:0}.site-region>.site-list{margin-block:0}" +
+        ".site-template .site-list{grid-template-columns:repeat(auto-fill,minmax(min(16rem,100%),1fr))}" +
+        ".site-region>h2{font-size:1.35rem}" +
+        "@media (min-width:48rem){.site-row{grid-template-columns:repeat(12,minmax(0,1fr))}" +
+        ".site-w1{grid-column:span 1}.site-w2{grid-column:span 2}.site-w3{grid-column:span 3}.site-w4{grid-column:span 4}" +
+        ".site-w5{grid-column:span 5}.site-w6{grid-column:span 6}.site-w7{grid-column:span 7}.site-w8{grid-column:span 8}" +
+        ".site-w9{grid-column:span 9}.site-w10{grid-column:span 10}.site-w11{grid-column:span 11}.site-w12{grid-column:span 12}}";
+
+    /// <summary>
+    /// The rest of a list page that has a template, after the head: the same header, breadcrumbs, heading and description,
+    /// then the template's rows. A region with nothing to show is left out.
+    /// </summary>
+    private static string Arranged(StringBuilder html, ListPageModel page, IReadOnlyList<IReadOnlyList<LayoutCell>> layout)
+    {
+        var text = SiteText.For(page.Culture);
+        var widgets = false;
+        var rows = new StringBuilder();
+        foreach (var row in layout)
+        {
+            var cells = new StringBuilder();
+            foreach (var (region, items) in row)
+            {
+                var cell = new StringBuilder();
+                switch (region.Type)
+                {
+                    case RegionTypes.Main:
+                        ListItems(cell, items, 2);
+                        Pager(cell, page, text);
+                        break;
+                    case RegionTypes.Posts:
+                        if (region.Title is { } title) cell.Append("<h2>").Append(Encode(title)).Append("</h2>");
+                        ListItems(cell, items, region.Title is null ? 2 : 3);
+                        break;
+                    case RegionTypes.Widgets:
+                        if (region.Area is not { } area || page.Widgets?.Html(area) is not { } inner) continue;
+                        widgets = true;
+                        if (area.EndsWith(".sidebar", StringComparison.Ordinal))
+                            cell.Append("<aside class=\"site-sidebar\" aria-label=\"").Append(Encode(text.Sidebar)).Append("\">")
+                                .Append(inner).Append("</aside>");
+                        else cell.Append(inner);
+                        break;
+                    case RegionTypes.Text:
+                        if (region.Text is not { } words) continue;
+                        if (region.Title is { } heading) cell.Append("<h2>").Append(Encode(heading)).Append("</h2>");
+                        Plain(cell, words);
+                        break;
+                }
+                if (cell.Length > 0)
+                    cells.Append("<div class=\"site-region site-w").Append(region.Width).Append("\">").Append(cell).Append("</div>");
+            }
+            if (cells.Length > 0) rows.Append("<div class=\"site-row\">").Append(cells).Append("</div>");
+        }
+
+        html.Append("<style>").Append(Css).Append(ListCss).Append(LayoutCss).Append(widgets ? WidgetCss : "").Append("</style></head><body>");
+        Header(html, page, text);
+        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
+        html.Append("<main class=\"site-listing site-template\"><h1>").Append(Encode(page.Heading)).Append("</h1>");
+        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
+        html.Append(rows).Append("</main></body></html>");
+        return html.ToString();
+    }
+
+    private static void Header(StringBuilder html, ListPageModel page, SiteText text)
+    {
         html.Append("<header class=\"site-head\"><a class=\"site-name\" href=\"").Append(Encode(page.HomeHref)).Append("\">")
             .Append(Encode(page.SiteName)).Append("</a>");
         var languages = (page.Alternates ?? []).Where(a => a.Language != Alternate.Default).ToList();
@@ -149,38 +244,30 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("</ul></nav>");
         }
         html.Append("</header>");
-        html.Append(PageInjection.Breadcrumbs(page.Breadcrumbs, text));
-        var sidebar = page.Widgets?.Html(page.SidebarArea);
-        if (sidebar is not null) html.Append("<div class=\"site-layout\">");
-        html.Append("<main class=\"site-listing\">");
-        // An author's page: the photo before the name, the links after the biography.
-        if (page.Photo is { Length: > 0 } photo)
-            html.Append("<img class=\"site-photo\" src=\"").Append(Encode(photo)).Append("\" alt=\"\" width=\"96\" height=\"96\">");
-        html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
-        if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
-        if (page.Links is { Count: > 0 } links)
-        {
-            html.Append("<ul class=\"site-links\">");
-            foreach (var link in links)
-                html.Append("<li><a rel=\"me nofollow\" href=\"").Append(Encode(link.Url)).Append("\">").Append(Encode(link.Label)).Append("</a></li>");
-            html.Append("</ul>");
-        }
+    }
+
+    private static void ListItems(StringBuilder html, IReadOnlyList<SiteListEntry> items, int level)
+    {
         html.Append("<ul class=\"site-list\">");
-        foreach (var item in page.Items)
+        foreach (var item in items)
         {
             html.Append("<li>");
             // Content's list display, rendered by DynamicFields: its values are encoded there.
             if (item.Html is { Length: > 0 } itemHtml) html.Append(itemHtml);
             else
             {
-                html.Append("<article><h2><a href=\"").Append(Encode(SiteAddress.Encode(item.Path))).Append("\">").Append(Encode(item.Title))
-                    .Append("</a></h2>");
+                html.Append("<article><h").Append(level).Append("><a href=\"").Append(Encode(SiteAddress.Encode(item.Path))).Append("\">").Append(Encode(item.Title))
+                    .Append("</a></h").Append(level).Append('>');
                 if (item.Summary is { Length: > 0 } summary) html.Append("<p>").Append(Encode(summary)).Append("</p>");
                 html.Append("</article>");
             }
             html.Append("</li>");
         }
         html.Append("</ul>");
+    }
+
+    private static void Pager(StringBuilder html, ListPageModel page, SiteText text)
+    {
         if (page.Pages > 1)
         {
             html.Append("<nav class=\"site-pager\" aria-label=\"").Append(Encode(text.Pages)).Append("\">");
@@ -191,11 +278,6 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
                 html.Append("<a rel=\"next\" href=\"").Append(Encode(next)).Append("\">").Append(Encode(text.Next)).Append("</a>");
             html.Append("</nav>");
         }
-        if (page.Widgets?.Html(WidgetAreas.HomeAfterList) is { } afterList) html.Append(afterList);
-        html.Append("</main>");
-        if (sidebar is not null) Sidebar(html, page.Culture, sidebar);
-        html.Append("</body></html>");
-        return html.ToString();
     }
 
     /// <summary>The CSS of the widgets and of the page's two columns (added only to a page that has widgets).</summary>
@@ -356,6 +438,9 @@ public sealed record FeedLink(string Type, string Title, string Href)
     public const string Atom = "application/atom+xml";
 }
 
+/// <summary>A region of a page's template and, for a list, the posts it shows.</summary>
+public sealed record LayoutCell(LayoutRegion Region, IReadOnlyList<SiteListEntry> Items);
+
 /// <summary>What the site's page of a list shows (<see cref="DefaultTemplate.List"/>); addresses encoded.</summary>
 public sealed class ListPageModel
 {
@@ -386,6 +471,8 @@ public sealed class ListPageModel
     public required string HomeHref { get; init; }
     /// <summary>The page's widgets (<see cref="WidgetAreas"/>); null: none, and the page is as it was without them.</summary>
     public WidgetsPage? Widgets { get; init; }
+    /// <summary>The page's template, arranged (<see cref="SiteTemplates"/>); null: the built-in layout.</summary>
+    public IReadOnlyList<IReadOnlyList<LayoutCell>>? Layout { get; init; }
     /// <summary>The area of the page's sidebar: <c>home.sidebar</c>, <c>section.sidebar</c> or <c>tag.sidebar</c>.</summary>
     public string SidebarArea { get; init; } = WidgetAreas.HomeSidebar;
 }

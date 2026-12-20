@@ -1,0 +1,108 @@
+using System.Text.Json;
+
+namespace soft.square.net.WebApi.Modules.Site.UseCases.Templates;
+
+/// <summary>
+/// The SiteTemplates module's public answer for a kind of page (<c>GET /api/sitetemplates/public/page</c>, anonymous, the
+/// tenant in <c>X-Tenant</c>): rows of regions. Throws <see cref="Sources.SiteSourceException"/> when the module cannot
+/// answer; "not active for the tenant" is an answer: null.
+/// </summary>
+public interface ISiteTemplatesSource
+{
+    /// <summary>
+    /// The page's template; <see cref="PageLayout.None"/> when the module has none for it (404 problem "No template: …");
+    /// null when the module is not active.
+    /// </summary>
+    Task<PageLayout?> GetPageAsync(string kind, string language, CancellationToken ct);
+}
+
+/// <summary>The page kinds a template can be made for (the contract with the SiteTemplates module).</summary>
+public static class TemplateKinds
+{
+    public const string Home = "home", Section = "section", Tag = "tag";
+}
+
+public static class RegionTypes
+{
+    public const string Main = "main", Posts = "posts", Widgets = "widgets", Text = "text";
+}
+
+/// <summary>One region: what it shows and how wide it is, in twelfths.</summary>
+/// <param name="Source">A <c>posts</c> region's <c>latest</c>, <c>term</c>, <c>kind</c> or <c>concept</c>.</param>
+/// <param name="Value">The term, kind or concept of <paramref name="Source"/>.</param>
+public sealed record LayoutRegion(string Type, int Width, string? Display = null, int? Limit = null, string? Source = null,
+    string? Value = null, string? Area = null, string? Title = null, string? Text = null);
+
+/// <summary>A kind of page's template in one language. It always has exactly one <c>main</c> region, or no rows.</summary>
+public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows)
+{
+    /// <summary>A page without a template.</summary>
+    public static readonly PageLayout None = new([]);
+
+    public const int MaxRegions = 12;
+    public const int MaxPosts = 20;
+
+    public bool IsEmpty => Rows.Count == 0;
+
+    public LayoutRegion? Main => Rows.SelectMany(r => r).FirstOrDefault(r => r.Type == RegionTypes.Main);
+
+    /// <summary>
+    /// The template from the module's JSON <c>{ version, kind, rows: [ { regions: [ … ] } ] }</c>. Regions Site does not
+    /// know are left out and numbers are bounded, whatever the module sent; a template without exactly one main region is
+    /// no template. Throws <see cref="JsonException"/> when it is not a JSON object.
+    /// </summary>
+    public static PageLayout Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new JsonException("The template answer is not a JSON object.");
+        var rows = new List<IReadOnlyList<LayoutRegion>>();
+        var count = 0;
+        foreach (var row in Array(root, "rows"))
+        {
+            var regions = new List<LayoutRegion>();
+            foreach (var region in Array(row, "regions"))
+            {
+                if (count == MaxRegions) break;
+                if (Region(region) is not { } known) continue;
+                regions.Add(known);
+                count++;
+            }
+            if (regions.Count > 0) rows.Add(regions);
+        }
+        return rows.SelectMany(r => r).Count(r => r.Type == RegionTypes.Main) == 1 ? new PageLayout(rows) : None;
+    }
+
+    private static LayoutRegion? Region(JsonElement region)
+    {
+        var type = String(region, "type");
+        if (type is not (RegionTypes.Main or RegionTypes.Posts or RegionTypes.Widgets or RegionTypes.Text)) return null;
+        var source = region.ValueKind == JsonValueKind.Object && region.TryGetProperty("source", out var s) ? s : default;
+        var limit = region.TryGetProperty("limit", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var n)
+            ? Math.Clamp(n, 1, type == RegionTypes.Main ? 100 : MaxPosts)
+            : (int?)null;
+        var width = region.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number && w.TryGetInt32(out var t)
+            ? Math.Clamp(t, 1, 12)
+            : 12;
+        return new LayoutRegion(type, width, String(region, "display"), limit, String(source, "kind"), String(source, "value"),
+            String(region, "area"), String(region, "title"), String(region, "text"));
+    }
+
+    private static IEnumerable<JsonElement> Array(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray()
+            : [];
+
+    private static string? String(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { Length: > 0 } text
+            ? text
+            : null;
+}
+
+/// <summary>Templates of the public pages (<c>Site:Templates:*</c>).</summary>
+public sealed class TemplatesOptions
+{
+    /// <summary>False: every page keeps the built-in layout, whatever the SiteTemplates module says.</summary>
+    public bool Enabled { get; set; } = true;
+}

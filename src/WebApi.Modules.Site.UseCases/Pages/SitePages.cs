@@ -8,6 +8,7 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+using soft.square.net.WebApi.Modules.Site.UseCases.Templates;
 using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -88,7 +89,8 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 /// </summary>
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
-    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null)
+    IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null,
+    SiteTemplates? templates = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -369,6 +371,21 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var o = options.CurrentValue;
         var pageSize = Math.Clamp(o.ListPageSize, 1, 100);
         var display = string.IsNullOrWhiteSpace(o.ListDisplay) ? "card" : o.ListDisplay.Trim();
+        // The tenant's template of this kind of page, if any: it may set the list's view and size. Fail open: none, and the
+        // page is the built-in one.
+        var templateKind = kind switch
+        {
+            SiteListKind.All => TemplateKinds.Home,
+            SiteListKind.Term => TemplateKinds.Section,
+            SiteListKind.Concept => TemplateKinds.Tag,
+            _ => null
+        };
+        var layout = templates is null || templateKind is null ? null : await templates.PageAsync(templateKind, language, ct);
+        if (layout?.Main is { } main)
+        {
+            pageSize = main.Limit ?? pageSize;
+            display = main.Display ?? display;
+        }
         var list = await source.ListAsync(new SiteListQuery(language, kind, postKind?.Key ?? subject, page, pageSize, display), ct);
         // No section, tag or author page with something on it at this address: a post kind's list may be there.
         if (segments is not null && kind != SiteListKind.All && (list?.Subject is null || list.Total == 0)
@@ -455,6 +472,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteName = siteName,
             HomeHref = homePath,
             Widgets = listWidgets,
+            Layout = layout is null ? null : await ArrangeAsync(layout, language, page, pageSize, display, list.Items, ct),
             SidebarArea = widgetArea,
             Photo = kind == SiteListKind.Author ? list.Subject?.Image : null,
             Links = kind == SiteListKind.Author ? list.Subject?.Links : null
@@ -463,6 +481,86 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (!settings.Indexable) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: DefaultTemplate.ListCsp,
             NoIndex: model.NoIndex);
+    }
+
+    /// <summary>
+    /// The template's rows with each posts region's list. The lists are asked together. A post shows once: a posts region
+    /// skips what an earlier region showed, and the main list drops (on its first page) what was shown above it. Page 2
+    /// and later keep the main list and the sidebar areas only.
+    /// </summary>
+    private async Task<IReadOnlyList<IReadOnlyList<LayoutCell>>> ArrangeAsync(PageLayout layout, string language, int page,
+        int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct)
+    {
+        var rows = layout.Rows.Select(row => (Total: row.Sum(r => r.Width), Regions: row.Where(r => page == 1
+            || r.Type == RegionTypes.Main || (r.Type == RegionTypes.Widgets && r.Area!.EndsWith(".sidebar", StringComparison.Ordinal))).ToList()))
+            .Where(row => row.Regions.Count > 0).ToList();
+
+        // Ask for enough to make up for what earlier regions may have taken.
+        var asked = new Dictionary<LayoutRegion, Task<SiteList?>>(ReferenceEqualityComparer.Instance);
+        var before = 0;
+        foreach (var region in rows.SelectMany(r => r.Regions))
+        {
+            if (region.Type == RegionTypes.Main) before += pageSize;
+            if (region.Type != RegionTypes.Posts || QueryOf(region, language, display, before) is not { } query) continue;
+            asked[region] = templates!.ListAsync(source, query, ct);
+            before += region.Limit ?? DefaultPosts;
+        }
+        await Task.WhenAll(asked.Values);
+
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var arranged = new List<IReadOnlyList<LayoutCell>>();
+        foreach (var (total, regions) in rows)
+        {
+            var cells = new List<LayoutCell>();
+            foreach (var region in regions)
+            {
+                IReadOnlyList<SiteListEntry> items = [];
+                if (region.Type == RegionTypes.Main)
+                {
+                    items = page == 1 ? [.. mainItems.Where(i => !shown.Contains(i.PublicId))] : mainItems;
+                }
+                else if (region.Type == RegionTypes.Posts)
+                {
+                    if (!asked.TryGetValue(region, out var task) || await task is not { } found
+                        || (region.Source is "term" or "concept" && found.Subject is null)) continue;
+                    items = [.. found.Items.Where(i => !shown.Contains(i.PublicId)).Take(region.Limit ?? DefaultPosts)];
+                    if (items.Count == 0) continue;
+                }
+                shown.UnionWith(items.Select(i => i.PublicId));
+                cells.Add(new LayoutCell(region, items));
+            }
+            if (cells.Count > 0) arranged.Add(Widen(cells, total));
+        }
+        return arranged;
+    }
+
+    private const int DefaultPosts = 6;
+
+    private static SiteListQuery? QueryOf(LayoutRegion region, string language, string display, int before)
+    {
+        SiteListKind? kind = region.Source switch
+        {
+            "latest" => SiteListKind.All,
+            "term" => SiteListKind.Term,
+            "concept" => SiteListKind.Concept,
+            "kind" => SiteListKind.PostKind,
+            _ => null
+        };
+        // "." and ".." would change the address asked for.
+        if (kind is null || (kind != SiteListKind.All && region.Value is null or "." or "..")) return null;
+        return new SiteListQuery(language, kind.Value, kind == SiteListKind.All ? null : region.Value, 1,
+            Math.Min(100, (region.Limit ?? DefaultPosts) + before), region.Display ?? display, region.Title is null ? 2 : 3);
+    }
+
+    /// <summary>The widths of a row that lost a region, spread over those that are left.</summary>
+    private static List<LayoutCell> Widen(List<LayoutCell> cells, int total)
+    {
+        var left = cells.Sum(c => c.Region.Width);
+        total = Math.Min(12, total);
+        if (left >= total) return cells;
+        var widths = cells.Select(c => c.Region.Width * total / left).ToList();
+        widths[widths.IndexOf(widths.Max())] += total - widths.Sum();
+        return [.. cells.Select((c, i) => c with { Region = c.Region with { Width = widths[i] } })];
     }
 
     // ---- posts --------------------------------------------------------------------------------------------------------
