@@ -70,6 +70,9 @@ public sealed class SiteOptions
     /// <summary>The tenant's widgets on the home, section, tag and post pages (<c>Site:Widgets:*</c>), from its Widgets module.</summary>
     public Widgets.WidgetsOptions Widgets { get; set; } = new();
 
+    /// <summary>The layout of the home, section and tag pages (<c>Site:Templates:*</c>), from the tenant's SiteTemplates module.</summary>
+    public Templates.TemplatesOptions Templates { get; set; } = new();
+
     /// <summary>The newsletter sign-up pages and their calls to the Audience service (off by default).</summary>
     public Audience.AudienceOptions Audience { get; set; } = new();
 }

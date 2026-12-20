@@ -21,13 +21,16 @@ public static class SiteSubscriptions
     /// <summary>The Widgets module's word that a tenant's widgets changed (<c>widgets.changed.v1</c>): the tenant's pages get a new stamp.</summary>
     public const string WidgetsChanged = "widgets.changed.v1";
 
+    /// <summary>SiteTemplates' word that a tenant's templates changed (<c>sitetemplates.changed.v1</c>): a new stamp too.</summary>
+    public const string TemplatesChanged = "sitetemplates.changed.v1";
+
     /// <summary>The patterns of the manifest's <c>Subscriptions</c>.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite, WidgetsChanged];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, ReadersSite, WidgetsChanged, TemplatesChanged];
 
     /// <summary>The patterns <see cref="PublicationChangedHandler"/> handles.</summary>
     public static IReadOnlyList<string> Publication { get; } =
-        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, WidgetsChanged];
+        [ContentEventTypes.PostPublished, ContentEventTypes.PostUpdated, ContentEventTypes.PostUnpublished, Designs, WidgetsChanged, TemplatesChanged];
 }
 
 /// <summary>Where the publication events are recorded, in the module's tenant data.</summary>

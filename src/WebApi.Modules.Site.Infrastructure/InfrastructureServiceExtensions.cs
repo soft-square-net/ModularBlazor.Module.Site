@@ -10,6 +10,7 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
+using soft.square.net.WebApi.Modules.Site.UseCases.Templates;
 
 namespace soft.square.net.WebApi.Modules.Site.Infrastructure;
 
@@ -48,6 +49,10 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IWidgetsSource, WidgetsSiteSource>();
         services.AddSingleton<WidgetsMemory>();
         services.AddScoped<SiteWidgets>();
+        // SiteTemplates' public answers (how the home, section and tag pages are laid out), cached, failing open.
+        services.AddScoped<ISiteTemplatesSource, SiteTemplatesSiteSource>();
+        services.AddSingleton<TemplatesMemory>();
+        services.AddScoped<SiteTemplates>();
         // The Audience service (newsletter sign-up): its wording and the calls the sign-up pages make. Not cached.
         services.AddScoped<IAudienceSource, AudienceSiteSource>();
         return services;

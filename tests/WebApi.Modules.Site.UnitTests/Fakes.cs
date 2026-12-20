@@ -269,7 +269,8 @@ public static class Samples
     public static SitePages Pages(FakeSource source, FakeState? state = null, SiteOptions? options = null, ISiteFormats? formats = null,
         FakeSeo? seo = null, bool indexable = true, SiteCache? cache = null, TimeProvider? clock = null, IAppLinkFiles? appLinks = null,
         IAdsSource? ads = null, AdsMemory? adsMemory = null, soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource? audience = null,
-        soft.square.net.WebApi.Modules.Site.UseCases.Widgets.IWidgetsSource? widgets = null, soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory? widgetsMemory = null)
+        soft.square.net.WebApi.Modules.Site.UseCases.Widgets.IWidgetsSource? widgets = null, soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory? widgetsMemory = null,
+        soft.square.net.WebApi.Modules.Site.UseCases.Templates.ISiteTemplatesSource? templates = null, soft.square.net.WebApi.Modules.Site.UseCases.Templates.TemplatesMemory? templatesMemory = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -285,7 +286,10 @@ public static class Samples
             widgets is null ? null : new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets(widgets,
                 cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), state, new TestTenant(), monitor,
                 widgetsMemory ?? new soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory(), clock,
-                NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets>.Instance));
+                NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Widgets.SiteWidgets>.Instance),
+            templates is null ? null : new soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteTemplates(templates,
+                cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), state, new TestTenant(), monitor,
+                templatesMemory ?? new soft.square.net.WebApi.Modules.Site.UseCases.Templates.TemplatesMemory(), clock, NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteTemplates>.Instance));
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>
@@ -328,5 +332,20 @@ public sealed class FakeWidgets : soft.square.net.WebApi.Modules.Site.UseCases.W
     {
         Queries.Add(query);
         return Failure is null ? Task.FromResult(Page) : throw Failure;
+    }
+}
+
+/// <summary>The SiteTemplates module's answers, set by the test, by page kind.</summary>
+public sealed class FakeTemplates : soft.square.net.WebApi.Modules.Site.UseCases.Templates.ISiteTemplatesSource
+{
+    public Dictionary<string, soft.square.net.WebApi.Modules.Site.UseCases.Templates.PageLayout> Pages { get; } = [];
+    public Exception? Failure { get; set; }
+    public List<string> Queries { get; } = [];
+
+    public Task<soft.square.net.WebApi.Modules.Site.UseCases.Templates.PageLayout?> GetPageAsync(string kind, string language, CancellationToken ct)
+    {
+        Queries.Add($"{kind} {language}");
+        if (Failure is not null) throw Failure;
+        return Task.FromResult<soft.square.net.WebApi.Modules.Site.UseCases.Templates.PageLayout?>(Pages.GetValueOrDefault(kind) ?? soft.square.net.WebApi.Modules.Site.UseCases.Templates.PageLayout.None);
     }
 }

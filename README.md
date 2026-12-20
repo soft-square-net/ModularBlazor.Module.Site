@@ -205,6 +205,20 @@ Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
 
 The tags the Ads Server gets (for the contextual signals it gives the bidders) are the names of the tag pages the post links to with its keyword links, at most 10, each cut to 40 characters, without empty or repeated ones (and none: no `tags` at all). They are part of the page's cache key, so an edit of the post's tags is used by the next answer.
 
+## Templates
+
+A tenant with the **SiteTemplates module** (`ModularBlazor.Module.SiteTemplates`) lays out its home, section and tag pages
+as rows of regions: the page's own list, fixed lists (latest, a section, a post kind or a concept), the Widgets areas and
+plain text. Site asks for the template once per page and Content for each list.
+
+- **No template, no change:** without the module or a template for that kind of page, the page is byte for byte the
+  built-in one. `Site:Templates:Enabled` (`false`) turns templates off.
+- **A post shows once:** a list skips what a region above it showed.
+- **Page 2 and later** keep the main list and the sidebar areas.
+- **Fail open:** a failing module leaves its last answer or the built-in page; a fixed list that fails, is empty or whose
+  section or concept is gone leaves its region out, and the rest of its row takes the space.
+- With a template, a Widgets area shows only where the template places it.
+
 ## Widgets
 
 A tenant with the **Widgets module** (`ModularBlazor.Module.Widgets`) gets boxes in its pages: a sidebar on the home, section, tag and
@@ -336,6 +350,7 @@ Set them on the Host Modules page.
 | `Site:Formats:Allowed` | the five starters | Format keys, separated by commas, for such a tenant |
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
 | `Site:Widgets:Enabled` | `true` | `false`: no tenant's pages show [widgets](#widgets), whatever its Widgets module says |
+| `Site:Templates:Enabled` | `true` | `false`: every page keeps the built-in layout, whatever the SiteTemplates module says |
 | `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
 | `Site:Ads:PluginUrl` | `/_content/soft.square.net.UI.MudTail/js/plugins/mudtail.ads.site.js` | MudTail's ads plugin (site edition). A path on the site (`/…`) only: the policy allows `'self'`; anything else is ignored |
 | `Site:Audience:Enabled` | `false` | Turns the [newsletter pages](#newsletter-sign-up) and their four calls on. Keep it off until the consent wording is approved |
