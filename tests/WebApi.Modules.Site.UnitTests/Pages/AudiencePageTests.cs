@@ -30,6 +30,26 @@ public sealed class AudiencePageTests
         _audience.WordingLanguages.ShouldBeEmpty();
     }
 
+    /// <summary>Without the newsletter pages their addresses are the site's own, as a section's called "newsletter".</summary>
+    [Fact]
+    public async Task OffASectionCalledNewsletterIsReached()
+    {
+        _source.Lists[("en", SiteListKind.Term, "newsletter")] = Samples.List("en", 2, new SiteSubject("t1", "Newsletter", "newsletter"));
+
+        var page = await Get("en/newsletter", enabled: false);
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("Story 1");
+    }
+
+    [Fact]
+    public async Task OffAPostUnderNewsletterIsReached()
+    {
+        _source.Publish(Samples.Post(path: "/newsletter/confirm"));
+
+        (await Get("newsletter/confirm", enabled: false, token: Token)).Status.ShouldBe(200);
+    }
+
     [Fact]
     public async Task WithoutTheAudienceServiceTheSignupIsNotFound()
     {
