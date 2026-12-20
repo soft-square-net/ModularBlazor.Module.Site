@@ -207,8 +207,8 @@ The tags the Ads Server gets (for the contextual signals it gives the bidders) a
 
 ## Templates
 
-A tenant with the **SiteTemplates module** (`ModularBlazor.Module.SiteTemplates`) lays out its home, section and tag pages
-as rows of regions: the page's own list, fixed lists (latest, a section, a post kind or a concept), the Widgets areas and
+A tenant with the **SiteTemplates module** (`ModularBlazor.Module.SiteTemplates`) lays out its home, section, tag, author and post
+kind pages, and posts without a design, as rows of regions: the page's own list (on a post page, the article), fixed lists (latest, a section, a post kind or a concept), the Widgets areas and
 plain text. Site asks for the template once per page and Content for each list.
 
 - **No template, no change:** without the module or a template for that kind of page, the page is byte for byte the
@@ -218,6 +218,9 @@ plain text. Site asks for the template once per page and Content for each list.
 - **Fail open:** a failing module leaves its last answer or the built-in page; a fixed list that fails, is empty or whose
   section or concept is gone leaves its region out, and the rest of its row takes the space.
 - With a template, a Widgets area shows only where the template places it.
+- **Author and post kind pages** have no widget areas. An author's photo, biography and links stay above the rows.
+- **A post without a design:** other lists never repeat the post itself; its AMP page keeps one column, and a designed
+  post keeps its design.
 
 ## Widgets
 

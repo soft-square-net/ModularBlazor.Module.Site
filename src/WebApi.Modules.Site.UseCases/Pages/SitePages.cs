@@ -370,7 +370,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
 
         var o = options.CurrentValue;
         var pageSize = Math.Clamp(o.ListPageSize, 1, 100);
-        var display = string.IsNullOrWhiteSpace(o.ListDisplay) ? "card" : o.ListDisplay.Trim();
+        var display = ListDisplay();
         // The tenant's template of this kind of page, if any: it may set the list's view and size. Fail open: none, and the
         // page is the built-in one.
         var templateKind = kind switch
@@ -378,6 +378,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteListKind.All => TemplateKinds.Home,
             SiteListKind.Term => TemplateKinds.Section,
             SiteListKind.Concept => TemplateKinds.Tag,
+            SiteListKind.Author => TemplateKinds.Author,
+            SiteListKind.PostKind => TemplateKinds.PostKind,
             _ => null
         };
         var layout = templates is null || templateKind is null ? null : await templates.PageAsync(templateKind, language, ct);
@@ -489,15 +491,17 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// and later keep the main list and the sidebar areas only.
     /// </summary>
     private async Task<IReadOnlyList<IReadOnlyList<LayoutCell>>> ArrangeAsync(PageLayout layout, string language, int page,
-        int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct)
+        int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct, string? exclude = null)
     {
+        // On a post page the main region is the article: it has no list, and no other list repeats the post.
+        if (exclude is not null) pageSize = 0;
         var rows = layout.Rows.Select(row => (Total: row.Sum(r => r.Width), Regions: row.Where(r => page == 1
             || r.Type == RegionTypes.Main || (r.Type == RegionTypes.Widgets && r.Area!.EndsWith(".sidebar", StringComparison.Ordinal))).ToList()))
             .Where(row => row.Regions.Count > 0).ToList();
 
         // Ask for enough to make up for what earlier regions may have taken.
         var asked = new Dictionary<LayoutRegion, Task<SiteList?>>(ReferenceEqualityComparer.Instance);
-        var before = 0;
+        var before = exclude is null ? 0 : 1;
         foreach (var region in rows.SelectMany(r => r.Regions))
         {
             if (region.Type == RegionTypes.Main) before += pageSize;
@@ -508,6 +512,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         await Task.WhenAll(asked.Values);
 
         var shown = new HashSet<string>(StringComparer.Ordinal);
+        if (exclude is not null) shown.Add(exclude);
         var arranged = new List<IReadOnlyList<LayoutCell>>();
         foreach (var (total, regions) in rows)
         {
@@ -535,6 +540,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     }
 
     private const int DefaultPosts = 6;
+
+    private string ListDisplay() =>
+        options.CurrentValue.ListDisplay is { } display && !string.IsNullOrWhiteSpace(display) ? display.Trim() : "card";
 
     private static SiteListQuery? QueryOf(LayoutRegion region, string language, string display, int before)
     {
@@ -710,9 +718,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         {
             // The site's own page has no designed article: its JSON-LD is written from the post's own values.
             ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture);
-            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets);
+            // The tenant's template of posts without a design (fail open: the built-in page). The AMP page keeps one column.
+            var layout = amp || templates is null ? null : await templates.PageAsync(TemplateKinds.Post, language, ct);
+            var rows = layout is null ? null : await ArrangeAsync(layout, language, 1, 0, ListDisplay(), [], ct, exclude: post.PublicId);
+            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets, rows);
             csp = amp ? DefaultTemplate.AmpCsp
-                : chooser is null ? DefaultTemplate.PageCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
+                // A template's lists have pictures, as on the list pages.
+                : chooser is null ? rows is null ? DefaultTemplate.PageCsp : DefaultTemplate.ListCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
         }
 
         html = PageInjection.LocalizeKeywordLinks(html, settings.TagPrefix, settings.LanguageOf(language));
