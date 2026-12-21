@@ -59,6 +59,77 @@ public sealed class AdsSiteSourceTests
         await Should.ThrowAsync<ArgumentException>(() => Source().ForwardAsync(new AdsForward("GET", "settings", new Dictionary<string, string>()), Ct));
     }
 
+    [Fact]
+    public async Task APictureKeepsItsBytesAndTypeAndAPathThatIsNotAnIdIsRefused()
+    {
+        byte[] bytes = [0x89, 0x50, 0x00, 0xFF, 0x80];
+        var gateway = new Scripted(_ => Bytes(bytes, "image/png"));
+
+        var reply = (await Source(gateway).ForwardAsync(new AdsForward("GET", AdsForward.Media(42), new Dictionary<string, string>()), Ct))!;
+
+        reply.Body.ShouldBe(bytes);
+        reply.ContentType.ShouldBe("image/png");
+        reply.Status.ShouldBe(200);
+        gateway.Requests.ShouldHaveSingleItem().RequestUri!.AbsoluteUri.ShouldBe("http://gateway.test/api/ads/public/media/42");
+        foreach (var path in new[] { "media/", "media/0", "media/01", "media/-1", "media/1x", "media/1/2", "media/1234567890", "media/../floors", "Media/1" })
+            await Should.ThrowAsync<ArgumentException>(() => Source(gateway).ForwardAsync(new AdsForward("GET", path, new Dictionary<string, string>()), Ct));
+        Should.Throw<ArgumentOutOfRangeException>(() => AdsForward.Media(0));
+    }
+
+    [Fact]
+    public async Task ARedirectIsFollowedOnlyWithinTheGatewayAndOtherwiseAnswers502()
+    {
+        var gateway = new Scripted(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/api/ads/public/media/1" => Redirect("/api/storage/public/a.png"),
+            "/api/ads/public/media/2" => Redirect("http://gateway.test:8080/a.png"),
+            "/api/ads/public/media/3" => Redirect("https://gateway.test/a.png"),
+            "/api/ads/public/media/4" => Redirect("http://other.test/a.png"),
+            "/api/ads/public/media/5" => Redirect("/api/ads/public/media/5"),
+            "/api/ads/public/house" => Redirect("/api/ads/public/house"),
+            "/api/storage/public/a.png" => Bytes([1, 2, 3], "image/gif"),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError)
+        });
+        var none = new Dictionary<string, string>();
+
+        var followed = (await Source(gateway).ForwardAsync(new AdsForward("GET", "media/1", none), Ct))!;
+        (followed.Status, followed.ContentType).ShouldBe((200, "image/gif"));
+        followed.Body.ShouldBe([1, 2, 3]);
+        gateway.Requests.Select(r => r.Headers.GetValues("X-Tenant").Single()).ShouldAllBe(t => t == "acme");
+
+        foreach (var path in new[] { "media/2", "media/3", "media/4", "media/5" })
+            (await Source(gateway).ForwardAsync(new AdsForward("GET", path, none), Ct))!.Status.ShouldBe(502);
+        (await Source(gateway).ForwardAsync(new AdsForward("POST", AdsForward.House, none, "{}"u8.ToArray()), Ct))!.Status.ShouldBe(502);
+        gateway.Requests.ShouldNotContain(r => r.RequestUri!.Host != "gateway.test" || r.RequestUri.Port != 80);
+    }
+
+    private static HttpResponseMessage Redirect(string location) =>
+        new(HttpStatusCode.Found) { Headers = { Location = new Uri(location, UriKind.RelativeOrAbsolute) } };
+
+    private static HttpResponseMessage Bytes(byte[] bytes, string type)
+    {
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type);
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
+    private sealed class Scripted(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            var response = answer(request);
+            response.RequestMessage = request;
+            return Task.FromResult(response);
+        }
+    }
+
+    private static AdsSiteSource Source(HttpMessageHandler gateway) =>
+        new(new SiteHttpClient(gateway, TimeSpan.FromSeconds(5)), new TestTenant("acme"),
+            new ContentSiteSourceTests.Monitor(new SiteOptions { ApiBaseUrl = "http://gateway.test" }));
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private AdsSiteSource Source() =>

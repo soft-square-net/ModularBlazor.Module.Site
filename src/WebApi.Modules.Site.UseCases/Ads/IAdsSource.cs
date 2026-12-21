@@ -29,23 +29,40 @@ public interface IAdsSource
 }
 
 /// <summary>
-/// A call the page's script makes to the Ads Server through the site's own origin: the floors and currency files and the
-/// analytics report. <see cref="Headers"/> are request headers to pass on (the CDN's country header, which the floors depend on).
+/// A call the page's script makes to the Ads Server through the site's own origin: the floors and currency files, the
+/// analytics report, and the house ads (the decision, the counting events, and a creative's picture). <see cref="Headers"/> are request headers to pass on (the CDN's country header, which the floors depend on).
 /// </summary>
 public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<string, string> Headers, byte[]? Body = null)
 {
     public const string Floors = "floors";
     public const string Currency = "currency.json";
     public const string Analytics = "analytics";
+    public const string House = "house";
+    public const string HouseEvents = "house-events";
 
-    /// <summary>The only paths forwarded.</summary>
-    public static readonly IReadOnlySet<string> Paths = new HashSet<string>(StringComparer.Ordinal) { Floors, Currency, Analytics };
+    /// <summary>The fixed paths forwarded (the media path, <see cref="Media"/>, is the one with an id).</summary>
+    public static readonly IReadOnlySet<string> Paths = new HashSet<string>(StringComparer.Ordinal)
+        { Floors, Currency, Analytics, House, HouseEvents };
 
-    /// <summary>The largest analytics report forwarded (the Ads Server refuses larger ones).</summary>
+    /// <summary>The largest body forwarded: an analytics report, a house-ad request or a house-ad event (the Ads Server refuses larger ones).</summary>
     public const int MaxBodyBytes = 8 * 1024;
+
+    /// <summary>The path of a house creative's picture (<c>media/{id}</c>): a positive whole number only, never anything else.</summary>
+    public static string Media(int id) => id > 0 ? "media/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : throw new ArgumentOutOfRangeException(nameof(id), "A creative id is a positive number.");
+
+    /// <summary>Whether <paramref name="path"/> is one the site forwards: a fixed path, or <c>media/</c> and 1 to 9 digits.</summary>
+    public static bool IsAllowed(string path) =>
+        Paths.Contains(path)
+        || (path.StartsWith("media/", StringComparison.Ordinal) && path.Length is > 6 and <= 15
+            && path.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0 && path[6] != '0');
 }
 
-/// <summary>The Ads Server's answer to a forwarded call, with the headers that say how to cache it.</summary>
+/// <summary>
+/// The Ads Server's answer to a forwarded call, with the headers that say how to cache it. <see cref="Body"/> is raw bytes
+/// (a picture is as good as JSON); <see cref="ContentType"/> is the Ads Server's own. A redirect is never an answer: the source
+/// follows one to its own gateway, and answers 502 for any other.
+/// </summary>
 public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary);
 
 /// <summary>
