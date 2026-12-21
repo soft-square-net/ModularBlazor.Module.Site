@@ -483,7 +483,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         };
         var html = template.List(model);
         if (!settings.Indexable) html = PageInjection.AtBodyStart(html, PageInjection.Ribbon(text));
-        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: DefaultTemplate.ListCsp,
+        // A Widgets slider on the page: MudTail's script plays it, so the policy allows the site's own scripts.
+        var sliding = SliderScript.Needed(html);
+        if (sliding) html = SliderScript.Inject(html);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: sliding ? SliderScript.ListCsp : DefaultTemplate.ListCsp,
             NoIndex: model.NoIndex);
     }
 
@@ -745,11 +748,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
         if (chooser is not null) html = FormatScript.Inject(html, chooser);
         // MudTail's player where a display asks for it. The site's own page allows no script unless its policy says so.
-        if (!amp && VideoScript.Needed(html))
-        {
-            html = VideoScript.Inject(html);
-            if (csp is not null) csp = FormatScript.PageCsp(chooser?.Beacon is { } videoBeacon ? new Uri(videoBeacon) : null);
-        }
+        var video = !amp && VideoScript.Needed(html);
+        var slider = !amp && SliderScript.Needed(html);
+        if (video) html = VideoScript.Inject(html);
+        if (slider) html = SliderScript.Inject(html);
+        if ((video || slider) && csp is not null) csp = FormatScript.PageCsp(chooser?.Beacon is { } scriptBeacon ? new Uri(scriptBeacon) : null);
         // A designed page gets the list after its body unless it lists related posts itself; its layout is the design's, so
         // there is no sidebar there. (The site's own page holds its widgets already.)
         // A design that holds a post.after-body marker has placed that list itself: the default one is not added as well.
