@@ -56,7 +56,7 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
         if (!AdsForward.IsAllowed(forward.Path)) throw new ArgumentException("Not a path Site forwards.", nameof(forward));
         var settings = options.CurrentValue;
         var method = new HttpMethod(forward.Method);
-        var response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, Root + forward.Path, forward.Headers, forward.Body, ct);
+        var response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, Root + forward.Path + forward.Query, forward.Headers, forward.Body, ct);
         try
         {
             // A redirect is never passed on, and never followed to another host: only a GET (the picture) to the gateway's own origin.

@@ -174,6 +174,49 @@ public sealed class PublicRouteTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AVideosPlanIsAskedWithItsOwnParametersAndTheCountryAndIsNeverCached()
+    {
+        var response = await Get("/_ads/plan?section=34&lang=ar&post=p1&duration=90.5&page=https%3A%2F%2Fnews.example%2F%D8%A3&tenant=other&lang=en",
+            ("CF-IPCountry", "SA"), ("Cookie", "secret=1"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldBe("""{"type":"mudtail-ad-plan"}""");
+        response.Headers.CacheControl!.ToString().ShouldBe("no-store, private");
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        // Its own parameters, each once; nothing else of the reader's query.
+        (call.Method, call.Path).ShouldBe(("GET", "/api/ads/public/plan?section=34&lang=ar&post=p1&duration=90.5&page=https%3A%2F%2Fnews.example%2F%D8%A3"));
+        call.Headers["CF-IPCountry"].ShouldBe("SA");
+        call.Headers["X-Tenant"].ShouldBe("acme");
+        call.Headers.ShouldNotContainKey("Cookie");
+    }
+
+    [Theory]
+    [InlineData("none", HttpStatusCode.NoContent)]
+    [InlineData("absent", HttpStatusCode.NotFound)]
+    [InlineData("down", HttpStatusCode.ServiceUnavailable)]
+    public async Task AVideoWithoutAPlanIsAnsweredAsTheAdsServerSaysAndNotCachedEither(string section, HttpStatusCode status)
+    {
+        var response = await Get("/_ads/plan?section=" + section);
+
+        response.StatusCode.ShouldBe(status);
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        (await response.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheVideoPlayersReportMayBeLargerThanTheOthers()
+    {
+        HttpRequestMessage Report(int length) => new(HttpMethod.Post, "/api/site/web/_ads/video-events") { Content = new StringContent(new string('x', length)) };
+
+        (await _client.SendAsync(Report(32 * 1024), Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        (call.Method, call.Path, call.Body.Length).ShouldBe(("POST", "/api/ads/public/video-events", 32 * 1024));
+
+        (await _client.SendAsync(Report(32 * 1024 + 1), Ct)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        _gateway.AdsCalls.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task APictureIsPassedOnAsBytesWithItsTypeAndCaching()
     {
         var response = await Get("/_ads/media/7", ("CF-IPCountry", "SA"), ("Cookie", "secret=1"));
@@ -575,7 +618,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
         var methods = endpoints.ToDictionary(e => e.RoutePattern.RawText!, e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ToArray());
         methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
-            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
+            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
         methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);
         methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD"]);
@@ -583,6 +626,8 @@ public sealed class PublicRouteTests : IAsyncLifetime
         methods["/api/site/web/_ads/house"].ShouldBe(["POST"]);
         methods["/api/site/web/_ads/house-events"].ShouldBe(["POST"]);
         methods["/api/site/web/_ads/media/{id:int}"].ShouldBe(["GET"]);
+        methods["/api/site/web/_ads/plan"].ShouldBe(["GET"]);
+        methods["/api/site/web/_ads/video-events"].ShouldBe(["POST"]);
         (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
     }
 
@@ -677,6 +722,16 @@ public sealed class PublicRouteTests : IAsyncLifetime
                     house.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Private = true, NoStore = true };
                     house.Headers.Vary.Add("CF-IPCountry");
                     return Task.FromResult(house);
+                }
+                if (path == "/api/ads/public/video-events") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                if (path.StartsWith("/api/ads/public/plan?"))
+                {
+                    if (path.Contains("section=absent")) return Respond(HttpStatusCode.NotFound, "", "text/plain");
+                    if (path.Contains("section=down")) return Respond(HttpStatusCode.InternalServerError, "", "text/plain");
+                    if (path.Contains("section=none")) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                    var plan = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"type":"mudtail-ad-plan"}""", System.Text.Encoding.UTF8, "application/json") };
+                    plan.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromHours(1) };
+                    return Task.FromResult(plan);
                 }
                 if (path == "/api/ads/public/house-events") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
                 if (path == "/api/ads/public/media/7")
