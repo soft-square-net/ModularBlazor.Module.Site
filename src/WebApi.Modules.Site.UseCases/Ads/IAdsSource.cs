@@ -30,7 +30,8 @@ public interface IAdsSource
 
 /// <summary>
 /// A call the page's script makes to the Ads Server through the site's own origin: the floors and currency files, the
-/// analytics report, and the house ads (the decision, the counting events, and a creative's picture). <see cref="Headers"/> are request headers to pass on (the CDN's country header, which the floors depend on).
+/// analytics report, the house ads (the decision, the counting events, and a creative's picture), and a video's ad plan with
+/// its player's report. <see cref="Headers"/> are request headers to pass on (the CDN's country header, which the floors depend on).
 /// </summary>
 public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<string, string> Headers, byte[]? Body = null)
 {
@@ -39,13 +40,24 @@ public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<
     public const string Analytics = "analytics";
     public const string House = "house";
     public const string HouseEvents = "house-events";
+    public const string Plan = "plan";
+    public const string VideoEvents = "video-events";
 
     /// <summary>The fixed paths forwarded (the media path, <see cref="Media"/>, is the one with an id).</summary>
     public static readonly IReadOnlySet<string> Paths = new HashSet<string>(StringComparer.Ordinal)
-        { Floors, Currency, Analytics, House, HouseEvents };
+        { Floors, Currency, Analytics, House, HouseEvents, Plan, VideoEvents };
 
     /// <summary>The largest body forwarded: an analytics report, a house-ad request or a house-ad event (the Ads Server refuses larger ones).</summary>
     public const int MaxBodyBytes = 8 * 1024;
+
+    /// <summary>The largest video player's report: it is sent in batches, and larger than the others (the Ads Server's own limit).</summary>
+    public const int MaxVideoEventsBytes = 32 * 1024;
+
+    /// <summary>What an ad plan may be asked with; nothing else of the page's query is passed on.</summary>
+    public static readonly IReadOnlyList<string> PlanParameters = ["section", "lang", "post", "duration", "device", "page"];
+
+    /// <summary>The query to pass on, encoded, with its <c>?</c>; empty without one (only <see cref="Plan"/> has one).</summary>
+    public string Query { get; init; } = "";
 
     /// <summary>The path of a house creative's picture (<c>media/{id}</c>): a positive whole number only, never anything else.</summary>
     public static string Media(int id) => id > 0 ? "media/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture)

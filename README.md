@@ -213,6 +213,22 @@ on the server, only when it points to the gateway's own origin (`Site:ApiBaseUrl
 times; any other target answers 502, and a redirect is never sent to the reader. The country header is passed as for the floors,
 the reader's cookies are not. The default page policy already allows what they need (`img-src 'self'` and `connect-src 'self'`).
 
+**Ads in videos.** On a page with ads, each [video player](#video-player) gets the address of its ad plan and of its report, so the Ads
+Server decides which ads play in it. Nothing plays until **Video ads** is turned on in the Ads Server (off by default: the plan's answer is then
+204, no ads), and a page without ads (so also a site without the Ads Server) keeps its players and its policy exactly as they were.
+
+- `data-ad-plan-src` is `/_ads/plan?section=&lang=&post=&duration=&page=`: the post's section term, language and public id, the page's https
+  address, and the video's length when the page's JSON-LD gives it (`VideoObject` with the same `contentUrl` and an ISO 8601 `duration`).
+  Without a length the Ads Server uses its rules for a video of unknown length. A video with its own ad plan (`adPlan` or `adPlanSrc` in its
+  inline options, which the video editor saves) keeps it.
+- `data-report-url` is `/_ads/video-events`. Without consent the player reports only the impressions and clicks of our own ads.
+- One small script passes the viewer's answer in the consent tool (IAB TCF, `__tcfapi`) to the players, and again when it changes (`setConsent`). Google's
+  video ads need the consent its own ads need (vendor 755, purpose 1, and 2, 7, 9 and 10 by consent or legitimate interest), or a tool that says GDPR
+  does not apply. No consent tool, or no answer yet, is no consent: our own ads still play.
+
+Two calls go to the Ads Server like the ones above: `GET /_ads/plan`, with only the plan's own parameters (`section`, `lang`, `post`, `duration`,
+`device`, `page`) and the country header; its 204 passes through and every answer is `private, no-store`. And `POST /_ads/video-events`, at most 32 KB (413).
+
 The tags the Ads Server gets (for the contextual signals it gives the bidders) are the names of the tag pages the post links to with its keyword links, at most 10, each cut to 40 characters, without empty or repeated ones (and none: no `tags` at all). They are part of the page's cache key, so an edit of the post's tags is used by the next answer.
 
 ## Templates

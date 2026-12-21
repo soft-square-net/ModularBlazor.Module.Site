@@ -247,7 +247,7 @@ public static partial class PageInjection
     }
 
     /// <summary>An address without its scheme, host, query and fragment.</summary>
-    private static string PathOf(string address)
+    internal static string PathOf(string address)
     {
         var end = address.IndexOfAny(['?', '#']);
         if (end >= 0) address = address[..end];
@@ -293,7 +293,7 @@ public static partial class PageInjection
 
     [GeneratedRegex(@"<script\b[^>]*\btype\s*=\s*[""']application/ld\+json[""'][^>]*>(.*?)</script>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex LdScript();
+    internal static partial Regex LdScript();
 
     [GeneratedRegex(@"<link\b[^>]*\brel\s*=\s*[""']?amphtml[""']?[^>]*>", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AmpLink();

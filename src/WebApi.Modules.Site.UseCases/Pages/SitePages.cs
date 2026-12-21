@@ -776,6 +776,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // on each of its scripts. A new nonce each time changes the body, so these pages get no 304 (pages are sent with
             // max-age=0 and revalidated anyway).
             var nonce = csp is null ? null : AdsInjection.NewNonce();
+            // Ads in its videos: the players' ad plan and report, and the viewer's consent answer.
+            if (video) html = VideoAds.Apply(html, SectionTerm(post.CategoryId), language, post.PublicId, canonical);
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
             if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
             foreach (var rejected in adsPage.Rejected ?? [])
