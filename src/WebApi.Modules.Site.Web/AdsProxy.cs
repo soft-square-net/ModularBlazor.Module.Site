@@ -8,8 +8,13 @@ namespace soft.square.net.WebApi.Modules.Site.Web;
 /// <summary>
 /// The calls the page's header-bidding script makes, answered from the site's own origin (the page's CSP and cookies stay
 /// on one host, and the tenant comes from the host name): <c>/_ads/floors</c> and <c>/_ads/currency.json</c> (GET) and
-/// <c>/_ads/analytics</c> (POST). Each goes to the tenant's Ads Server with the CDN's country header; the answer's own
-/// <c>Cache-Control</c> and <c>Vary</c> are kept. No Ads Server, or ads off for the site: 404. A failing one: 503.
+/// <c>/_ads/analytics</c> (POST), and the house ads: <c>POST /_ads/house</c> (which slots show a house ad), <c>POST /_ads/house-events</c>
+/// (the counting beacon; a 204 passes through) and <c>GET /_ads/media/{id}</c> (a house creative's picture; the id is a positive
+/// number or the route is not found). Each goes to the tenant's Ads Server with the CDN's country header; the answer's status, body
+/// (bytes as they are, so a picture is as good as JSON), content type, <c>Cache-Control</c> and <c>Vary</c> are kept (the decision
+/// is the Ads Server's <c>private, no-store</c>). A redirect from the Ads Server is never passed on: it is followed on the server
+/// only to the gateway's own origin, anything else is a 502. Posts are at most 8 KB (413). No Ads Server, or ads off for the
+/// site: 404. A failing one: 503.
 /// </summary>
 public static class AdsProxy
 {
@@ -21,20 +26,35 @@ public static class AdsProxy
         app.MapGet("/web/_ads/currency.json", (HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
                 ForwardAsync(http, ads, options, AdsForward.Currency, HttpMethods.Get, null, ct))
             .AllowAnonymous().ExcludeFromDescription();
-        app.MapPost("/web/_ads/analytics", async (HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
-            {
-                if (http.Request.ContentLength is > AdsForward.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-                using var buffer = new MemoryStream();
-                var chunk = new byte[1024];
-                int read;
-                while ((read = await http.Request.Body.ReadAsync(chunk, ct)) > 0)
-                {
-                    if (buffer.Length + read > AdsForward.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-                    buffer.Write(chunk, 0, read);
-                }
-                return await ForwardAsync(http, ads, options, AdsForward.Analytics, HttpMethods.Post, buffer.ToArray(), ct);
-            })
+        app.MapPost("/web/_ads/analytics", (HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
+                ForwardPostAsync(http, ads, options, AdsForward.Analytics, ct))
             .AllowAnonymous().ExcludeFromDescription();
+        app.MapPost("/web/_ads/house", (HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
+                ForwardPostAsync(http, ads, options, AdsForward.House, ct))
+            .AllowAnonymous().ExcludeFromDescription();
+        app.MapPost("/web/_ads/house-events", (HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
+                ForwardPostAsync(http, ads, options, AdsForward.HouseEvents, ct))
+            .AllowAnonymous().ExcludeFromDescription();
+        app.MapGet("/web/_ads/media/{id:int}", (int id, HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, CancellationToken ct) =>
+                id > 0
+                    ? ForwardAsync(http, ads, options, AdsForward.Media(id), HttpMethods.Get, null, ct)
+                    : Task.FromResult(Results.NotFound()))
+            .AllowAnonymous().ExcludeFromDescription();
+    }
+
+    private static async Task<IResult> ForwardPostAsync(HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, string path,
+        CancellationToken ct)
+    {
+        if (http.Request.ContentLength is > AdsForward.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[1024];
+        int read;
+        while ((read = await http.Request.Body.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > AdsForward.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+            buffer.Write(chunk, 0, read);
+        }
+        return await ForwardAsync(http, ads, options, path, HttpMethods.Post, buffer.ToArray(), ct);
     }
 
     private static async Task<IResult> ForwardAsync(HttpContext http, IAdsSource ads, IOptionsMonitor<SiteOptions> options, string path,

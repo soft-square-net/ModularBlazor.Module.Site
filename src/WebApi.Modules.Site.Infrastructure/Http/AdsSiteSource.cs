@@ -48,17 +48,49 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
             response.Headers.CacheControl?.ToString());
     }
 
+    /// <summary>The most redirects followed to the gateway (a picture's address may be moved once or twice).</summary>
+    private const int MaxRedirects = 3;
+
     public async Task<AdsReply?> ForwardAsync(AdsForward forward, CancellationToken ct)
     {
-        if (!AdsForward.Paths.Contains(forward.Path)) throw new ArgumentException("Not a path Site forwards.", nameof(forward));
-        using var response = await http.SendAsync(options.CurrentValue, tenant.Required.Id, Ads, new HttpMethod(forward.Method),
-            Root + forward.Path, forward.Headers, forward.Body, ct);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
-        if (response.StatusCode == HttpStatusCode.NotFound && !IsProblem(response)) return null;
-        if ((int)response.StatusCode >= 500) throw Failure(response);
-        return new AdsReply((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(),
-            await response.Content.ReadAsByteArrayAsync(ct), response.Headers.CacheControl?.ToString(),
-            response.Headers.Vary.Count > 0 ? string.Join(", ", response.Headers.Vary) : null);
+        if (!AdsForward.IsAllowed(forward.Path)) throw new ArgumentException("Not a path Site forwards.", nameof(forward));
+        var settings = options.CurrentValue;
+        var method = new HttpMethod(forward.Method);
+        var response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, Root + forward.Path, forward.Headers, forward.Body, ct);
+        try
+        {
+            // A redirect is never passed on, and never followed to another host: only a GET (the picture) to the gateway's own origin.
+            for (var hops = 0; IsRedirect(response.StatusCode); hops++)
+            {
+                var next = hops < MaxRedirects && method == HttpMethod.Get ? SameOrigin(settings, response) : null;
+                if (next is null) return new AdsReply(502, null, [], null, null);
+                response.Dispose();
+                response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, next.AbsoluteUri, forward.Headers, null, ct);
+            }
+            if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound && !IsProblem(response)) return null;
+            if ((int)response.StatusCode >= 500) throw Failure(response);
+            return new AdsReply((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(),
+                await response.Content.ReadAsByteArrayAsync(ct), response.Headers.CacheControl?.ToString(),
+                response.Headers.Vary.Count > 0 ? string.Join(", ", response.Headers.Vary) : null);
+        }
+        finally
+        {
+            response.Dispose();
+        }
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) => (int)status is >= 300 and < 400 && status != HttpStatusCode.NotModified;
+
+    /// <summary>The redirect's target when it is on the gateway's own origin (scheme, host, port; no user info); otherwise null.</summary>
+    private static Uri? SameOrigin(SiteOptions settings, HttpResponseMessage response)
+    {
+        if (response.Headers.Location is not { } location || response.RequestMessage?.RequestUri is not { } from) return null;
+        if (!Uri.TryCreate(settings.ApiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var gateway)) return null;
+        var target = location.IsAbsoluteUri ? location : new Uri(from, location);
+        return target.UserInfo.Length == 0 && target.Scheme == gateway.Scheme
+               && string.Equals(target.Host, gateway.Host, StringComparison.OrdinalIgnoreCase) && target.Port == gateway.Port
+            ? target : null;
     }
 
     private Task<HttpResponseMessage> SendAsync(string url, CancellationToken ct) =>

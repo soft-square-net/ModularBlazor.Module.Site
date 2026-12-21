@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
@@ -129,6 +130,110 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var other = await Get("/_ads/settings");
         other.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         _gateway.AdsCalls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheHouseDecisionIsPostedWithTheCountryHeaderAndKeepsItsNoStoreCaching()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/house")
+        {
+            Content = new StringContent("""{"slots":[{"code":"top"}]}""", Encoding.UTF8, "text/plain")
+        };
+        request.Headers.TryAddWithoutValidation("CF-IPCountry", "EG");
+        request.Headers.TryAddWithoutValidation("Cookie", "secret=1");
+        var response = await _client.SendAsync(request, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/json");
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldBe("""{"slots":{"top":{"outcome":"bid"}}}""");
+        response.Headers.CacheControl!.Private.ShouldBeTrue();
+        response.Headers.CacheControl.NoStore.ShouldBeTrue();
+        response.Headers.Vary.ShouldContain("CF-IPCountry");
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        (call.Method, call.Path, call.Body).ShouldBe(("POST", "/api/ads/public/house", """{"slots":[{"code":"top"}]}"""));
+        call.Headers["CF-IPCountry"].ShouldBe("EG");
+        call.Headers["X-Tenant"].ShouldBe("acme");
+        call.Headers.ShouldNotContainKey("Cookie");
+    }
+
+    [Fact]
+    public async Task AHouseEventIsPostedAndItsNoContentPassesThroughAndALargeOneIsRefused()
+    {
+        var sent = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/house-events")
+            { Content = new StringContent("""{"kind":"shown"}""", Encoding.UTF8, "text/plain") }, Ct);
+        sent.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        (call.Method, call.Path, call.Body).ShouldBe(("POST", "/api/ads/public/house-events", """{"kind":"shown"}"""));
+
+        foreach (var path in new[] { "house", "house-events" })
+        {
+            var big = new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/" + path) { Content = new StringContent(new string('x', 9000)) };
+            (await _client.SendAsync(big, Ct)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        }
+        _gateway.AdsCalls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task APictureIsPassedOnAsBytesWithItsTypeAndCaching()
+    {
+        var response = await Get("/_ads/media/7", ("CF-IPCountry", "SA"), ("Cookie", "secret=1"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("image/png");
+        response.Headers.CacheControl!.MaxAge.ShouldBe(TimeSpan.FromHours(1));
+        (await response.Content.ReadAsByteArrayAsync(Ct)).ShouldBe(Picture);
+        response.Content.Headers.ContentLength.ShouldBe(Picture.Length);
+        var call = _gateway.AdsCalls.ShouldHaveSingleItem();
+        (call.Method, call.Path).ShouldBe(("GET", "/api/ads/public/media/7"));
+        call.Headers.ShouldNotContainKey("Cookie");
+    }
+
+    [Theory]
+    [InlineData("/_ads/media/abc")]
+    [InlineData("/_ads/media/7.png")]
+    [InlineData("/_ads/media/-7")]
+    [InlineData("/_ads/media/0")]
+    [InlineData("/_ads/media/7/x")]
+    [InlineData("/_ads/media/99999999999")]
+    [InlineData("/_ads/media/..%2Ffloors")]
+    public async Task OnlyANumberIsAPictureAndNothingElseIsForwarded(string path)
+    {
+        var response = await Get(path);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        _gateway.AdsCalls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARedirectIsFollowedOnlyToTheGatewayAndNeverShownToTheReader()
+    {
+        var inside = await Get("/_ads/media/8");
+        inside.StatusCode.ShouldBe(HttpStatusCode.OK);
+        inside.Headers.Location.ShouldBeNull();
+        (await inside.Content.ReadAsByteArrayAsync(Ct)).ShouldBe(Picture);
+
+        foreach (var outside in new[] { "/_ads/media/9", "/_ads/media/10" })
+        {
+            var response = await Get(outside);
+            response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+            response.Headers.Location.ShouldBeNull();
+            (await response.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
+        }
+        lock (_gateway.Paths) _gateway.Paths.ShouldNotContain(p => p.Contains("evil"));
+    }
+
+    [Fact]
+    public async Task TheHouseCallsAreNotFoundWhenAdsAreOffAndUnavailableWhenTheAdsServerFails()
+    {
+        (await Get("/_ads/media/11")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+
+        _app.Services.GetRequiredService<IOptionsMonitor<SiteOptions>>().CurrentValue.Ads.Enabled = false;
+        _gateway.AdsCalls.Clear();
+        (await Get("/_ads/media/7")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        foreach (var path in new[] { "house", "house-events" })
+            (await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/site/web/_ads/" + path) { Content = new StringContent("{}") }, Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        _gateway.AdsCalls.ShouldBeEmpty();
     }
 
     [Fact]
@@ -470,11 +575,14 @@ public sealed class PublicRouteTests : IAsyncLifetime
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
         var methods = endpoints.ToDictionary(e => e.RoutePattern.RawText!, e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ToArray());
         methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
-            "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
+            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
         methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);
         methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD"]);
         methods["/api/site/web/_ads/analytics"].ShouldBe(["POST"]);
+        methods["/api/site/web/_ads/house"].ShouldBe(["POST"]);
+        methods["/api/site/web/_ads/house-events"].ShouldBe(["POST"]);
+        methods["/api/site/web/_ads/media/{id:int}"].ShouldBe(["GET"]);
         (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
     }
 
@@ -506,6 +614,9 @@ public sealed class PublicRouteTests : IAsyncLifetime
     {
         public bool Indexable { get; set; } = true;
     }
+
+    /// <summary>A few bytes that are not text (a PNG signature, then values above 127 and a zero).</summary>
+    private static readonly byte[] Picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF, 0xFE, 0x80];
 
     private sealed class Gateway : HttpMessageHandler
     {
@@ -560,6 +671,39 @@ public sealed class PublicRouteTests : IAsyncLifetime
                 }
                 if (path == "/api/ads/public/analytics") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
                 if (path == "/api/ads/public/currency.json") return Respond(HttpStatusCode.NotFound, """{"status":404,"detail":"Header bidding is off for this site."}""", "application/problem+json");
+                if (path == "/api/ads/public/house")
+                {
+                    var house = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"slots":{"top":{"outcome":"bid"}}}""", System.Text.Encoding.UTF8, "application/json") };
+                    house.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Private = true, NoStore = true };
+                    house.Headers.Vary.Add("CF-IPCountry");
+                    return Task.FromResult(house);
+                }
+                if (path == "/api/ads/public/house-events") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                if (path == "/api/ads/public/media/7")
+                {
+                    var picture = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Picture) };
+                    picture.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                    picture.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromHours(1) };
+                    return Task.FromResult(picture);
+                }
+                if (path == "/api/ads/public/media/8" || path == "/api/ads/public/media/9" || path == "/api/ads/public/media/10")
+                {
+                    var moved = new HttpResponseMessage(HttpStatusCode.Found) { RequestMessage = request };
+                    moved.Headers.Location = new Uri(path switch
+                    {
+                        "/api/ads/public/media/8" => "/api/ads/public/files/a.png",
+                        "/api/ads/public/media/9" => "http://evil.test/a.png",
+                        _ => "http://gateway.test.evil.test/a.png"
+                    }, UriKind.RelativeOrAbsolute);
+                    return Task.FromResult(moved);
+                }
+                if (path == "/api/ads/public/files/a.png")
+                {
+                    var stored = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Picture) };
+                    stored.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                    return Task.FromResult(stored);
+                }
+                if (path == "/api/ads/public/media/11") return Respond(HttpStatusCode.InternalServerError, "", "text/plain");
                 return Respond(HttpStatusCode.NotFound, "", "text/plain");
             }
             if (path.StartsWith("/api/seo/site/"))

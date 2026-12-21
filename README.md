@@ -195,13 +195,23 @@ to `connect-src` (below). Without ads the policy is unchanged. Designed pages ca
 kept, on every host of the tenant without a redirect (crawlers read them per host). 404 without the Ads Server; when it
 fails, its last answer on this replica, else 503 (crawlers keep the file they have).
 
-**Header bidding (Prebid).** When the Ads Server's page config has a `prebid` block, the page's script calls three paths on the site's
+**Header bidding (Prebid).** When the Ads Server's page config has a `prebid` block, the page's script calls these paths on the site's
 own origin, which Site forwards to the tenant's Ads Server (`/api/ads/public/…`, with `X-Tenant`) and answers with its status, body,
 `Cache-Control` and `Vary`: `GET /_ads/floors` (the floors for the viewer's pricing tier), `GET /_ads/currency.json` and
-`POST /_ads/analytics` (a sampled auction report, at most 8 KB, sent on as JSON). Only those three paths are forwarded; the
+`POST /_ads/analytics` (a sampled auction report, at most 8 KB, sent on as JSON). Only these paths are forwarded (with the house ones below); the
 reader's cookies and other headers are not, only the CDN's country header (`Site:Ads:ForwardHeaders`, which the floors depend on).
 Without an Ads Server, or with `Site:Ads:Enabled` off: 404; an Ads Server that fails: 503. The page's policy lists our Prebid
 Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
+
+**House ads.** Three more calls go the same way, for the Ads Server's own campaigns (sponsorships and house CPM campaigns):
+`POST /_ads/house` (which slots of the page show a house ad; the Ads Server answers `private, no-store`, kept, with its `Vary`),
+`POST /_ads/house-events` (the `shown` and `click` counts, sent with `sendBeacon`; its 204 passes through) and
+`GET /_ads/media/{id}` (a house creative's picture). The two posts are at most 8 KB (413). The picture's id is a whole number from 1
+up (`{id:int}`); any other address is not forwarded and answers 404. A picture is passed on as bytes with its own content type,
+`Cache-Control` and `Vary`. The Ads Server may answer a picture with a redirect (to Storage's public address): the site follows it
+on the server, only when it points to the gateway's own origin (`Site:ApiBaseUrl`: same scheme, host and port), up to three
+times; any other target answers 502, and a redirect is never sent to the reader. The country header is passed as for the floors,
+the reader's cookies are not. The default page policy already allows what they need (`img-src 'self'` and `connect-src 'self'`).
 
 The tags the Ads Server gets (for the contextual signals it gives the bidders) are the names of the tag pages the post links to with its keyword links, at most 10, each cut to 40 characters, without empty or repeated ones (and none: no `tags` at all). They are part of the page's cache key, so an edit of the post's tags is used by the next answer.
 
