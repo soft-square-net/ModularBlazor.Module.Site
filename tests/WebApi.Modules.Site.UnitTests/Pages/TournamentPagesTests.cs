@@ -27,7 +27,7 @@ public sealed class TournamentPagesTests
         {
             Asked.Add($"get {id} {language} {arabicDigits}");
             return Task.FromResult<TournamentView?>(id == 1
-                ? new TournamentView(1, "دوري الصيف", null, null, new Dictionary<string, string> { ["standings"] = Standings, ["teams"] = Teams })
+                ? new TournamentView(1, "دوري الصيف", new DateOnly(2027, 1, 1), new DateOnly(2027, 2, 1), new Dictionary<string, string> { ["standings"] = Standings, ["teams"] = Teams }, "football")
                 : null);
         }
 
@@ -135,5 +135,43 @@ public sealed class TournamentPagesTests
         var view = TournamentView.Parse("""{"id":1,"name":"x","sections":{"standings":"<table></table>","bracket":"<script>alert(1)</script>","fixtures":"<p onclick=\"x()\">"}}""");
 
         view.Sections.Keys.ShouldBe(["standings"]);
+    }
+
+    private static System.Text.Json.Nodes.JsonArray LdOf(string body)
+    {
+        const string start = "<script type=\"application/ld+json\">";
+        var from = body.IndexOf(start, StringComparison.Ordinal) + start.Length;
+        return System.Text.Json.Nodes.JsonNode.Parse(body[from..body.IndexOf("</script>", from, StringComparison.Ordinal)])!.AsArray();
+    }
+
+    [Fact]
+    public async Task A_tournament_page_describes_itself_as_a_sports_event_with_a_breadcrumb()
+    {
+        var ld = LdOf((await Get("ar/tournaments/1")).Body);
+
+        ld[0]!["@type"]!.GetValue<string>().ShouldBe("SportsEvent");
+        ld[0]!["name"]!.GetValue<string>().ShouldBe("دوري الصيف");
+        ld[0]!["sport"]!.GetValue<string>().ShouldBe("Soccer");
+        ld[0]!["startDate"]!.GetValue<string>().ShouldBe("2027-01-01");
+        ld[0]!["endDate"]!.GetValue<string>().ShouldBe("2027-02-01");
+        ld[0]!["inLanguage"]!.GetValue<string>().ShouldBe("ar");
+        ld[0]!["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1");
+        ld[1]!["@type"]!.GetValue<string>().ShouldBe("BreadcrumbList");
+        ld[1]!["itemListElement"]!.AsArray().Select(i => i!["item"]!.GetValue<string>())
+            .ShouldBe(["https://news.example/ar/tournaments", "https://news.example/ar/tournaments/1"]);
+    }
+
+    [Fact]
+    public void A_name_cannot_end_the_json_ld_block()
+    {
+        var view = new TournamentView(1, "x</script><script>alert(1)</script>", null, null, new Dictionary<string, string>());
+
+        var json = TournamentPages.JsonLd("en", view, "/en/tournaments/1", null);
+
+        json.ShouldNotContain("</script");
+        json.ShouldNotContain("<");
+        System.Text.Json.Nodes.JsonNode.Parse(json)![0]!["name"]!.GetValue<string>().ShouldBe(view.Name);
+        System.Text.Json.Nodes.JsonNode.Parse(json)![0]!["url"]!.GetValue<string>().ShouldBe("/en/tournaments/1"); // no site address: a path
+        System.Text.Json.Nodes.JsonNode.Parse(json)![0]!.AsObject().ContainsKey("sport").ShouldBeFalse();
     }
 }

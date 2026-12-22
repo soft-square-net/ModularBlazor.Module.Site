@@ -263,7 +263,7 @@ Site reads the module's anonymous `GET /api/tournament/public/tournaments[/{id}[
 and wraps its finished HTML in a page: right to left for Arabic (logical CSS only, so tables and the bracket mirror), no script, the
 page's own CSP. A fragment that could run script is dropped, as with widgets. Team names in the fragments become links to the team page.
 `Site:Tournaments:ArabicDigits=true` asks for Arabic-Indic digits on Arabic pages. A draft, an unknown id or a missing module is a 404;
-a module that fails is a 503. Answers are revalidated every time (a result must show at once); the sitemap and JSON-LD come with the SEO phase.
+a module that fails is a 503. Answers are revalidated every time (a result must show at once). A tournament page carries JSON-LD: a schema.org `SportsEvent` (name, sport, start and end date, language, address) and a `BreadcrumbList`; there is no event per match because matches have no dates yet. Sitemap entries for tournaments are not written yet.
 
 ## Widgets
 

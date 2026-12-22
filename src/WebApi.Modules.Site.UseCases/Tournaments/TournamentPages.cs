@@ -31,11 +31,12 @@ public static class TournamentPages
 
     private static string Text(string culture, string ar, string en) => IsArabic(culture) ? ar : en;
 
-    private static StringBuilder Open(string culture, string title, string homeHref, string listHref, string? canonical)
+    private static StringBuilder Open(string culture, string title, string homeHref, string listHref, string? canonical, string? jsonLd = null)
     {
         var html = new StringBuilder("<!doctype html><html lang=\"").Append(E(culture)).Append("\" dir=\"").Append(SiteText.DirectionOf(culture)).Append("\"><head><meta charset=\"utf-8\">")
             .Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>").Append(E(title)).Append("</title>");
         if (canonical is not null) html.Append("<link rel=\"canonical\" href=\"").Append(E(canonical)).Append("\">");
+        if (jsonLd is not null) html.Append("<script type=\"application/ld+json\">").Append(jsonLd).Append("</script>");
         html.Append("<style>").Append(Css).Append("</style></head><body><main><nav><a href=\"").Append(E(homeHref)).Append("\">").Append(E(Text(culture, "الرئيسية", "Home")))
             .Append("</a><a href=\"").Append(E(listHref)).Append("\">").Append(E(Text(culture, "البطولات", "Tournaments"))).Append("</a></nav>");
         return html;
@@ -62,9 +63,9 @@ public static class TournamentPages
     }
 
     /// <param name="teamHref">Builds a team's address (encoded) from its id; the module's <c>data-team</c> attributes mark where.</param>
-    public static string Tournament(string culture, TournamentView view, string homeHref, string listHref, string canonical, Func<int, string> teamHref)
+    public static string Tournament(string culture, TournamentView view, string homeHref, string listHref, string canonical, Func<int, string> teamHref, string? baseUrl = null)
     {
-        var html = Open(culture, view.Name, homeHref, listHref, canonical).Append("<h1>").Append(E(view.Name)).Append("</h1>");
+        var html = Open(culture, view.Name, homeHref, listHref, canonical, JsonLd(culture, view, canonical, baseUrl)).Append("<h1>").Append(E(view.Name)).Append("</h1>");
         var dates = string.Join(" – ", new[] { view.StartsOn, view.EndsOn }.Where(d => d is not null).Select(d => d!.Value.ToString("yyyy-MM-dd")));
         if (dates.Length > 0) html.Append("<p class=\"meta\">").Append(E(dates)).Append("</p>");
         foreach (var name in TournamentView.Order)
@@ -78,6 +79,43 @@ public static class TournamentPages
             .Append("<p class=\"meta\"><a href=\"").Append(E(tournamentHref)).Append("\">").Append(E(tournamentName)).Append("</a></p>").Append(team.Html);
         return Close(html);
     }
+
+    /// <summary>
+    /// The tournament as a schema.org <c>SportsEvent</c> (name, sport, dates, language, address) and its <c>BreadcrumbList</c>, as the
+    /// text of a JSON-LD block. System.Text.Json escapes <c>&lt;</c>, <c>&gt;</c> and <c>&amp;</c>, so no value can end the block.
+    /// Addresses are absolute only when the site's address is known. A match has no date yet, so there is no event per match.
+    /// </summary>
+    public static string JsonLd(string culture, TournamentView view, string canonical, string? baseUrl)
+    {
+        string Abs(string path) => baseUrl is null ? path : baseUrl.TrimEnd('/') + path;
+        var tournament = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "SportsEvent", ["name"] = view.Name, ["inLanguage"] = culture, ["url"] = Abs(canonical),
+        };
+        if (SchemaSport(view.Sport) is { } sport) tournament["sport"] = sport;
+        if (view.StartsOn is { } start) tournament["startDate"] = start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (view.EndsOn is { } end) tournament["endDate"] = end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var list = canonical[..canonical.LastIndexOf('/')];
+        var crumbs = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "BreadcrumbList",
+            ["itemListElement"] = new System.Text.Json.Nodes.JsonArray(
+                Crumb(1, Text(culture, "البطولات", "Tournaments"), Abs(list)), Crumb(2, view.Name, Abs(canonical))),
+        };
+        return new System.Text.Json.Nodes.JsonArray(tournament, crumbs).ToJsonString();
+    }
+
+    private static System.Text.Json.Nodes.JsonObject Crumb(int position, string name, string url) =>
+        new() { ["@type"] = "ListItem", ["position"] = position, ["name"] = name, ["item"] = url };
+
+    private static string? SchemaSport(string? sport) => sport?.ToLowerInvariant() switch
+    {
+        "football" or "soccer" => "Soccer",
+        "basketball" => "Basketball",
+        "handball" => "Handball",
+        "volleyball" => "Volleyball",
+        _ => null,
+    };
 
     /// <summary>
     /// The module's fragments name teams as <c>&lt;bdi&gt;Name&lt;/bdi&gt;</c> inside an element with <c>data-team="id"</c> (a list item or a

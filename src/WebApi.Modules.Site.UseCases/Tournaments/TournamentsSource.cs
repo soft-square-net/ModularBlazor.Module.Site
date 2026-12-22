@@ -21,7 +21,7 @@ public sealed record TournamentListItem(int Id, string Name, string Sport, DateO
 public sealed record TournamentList(IReadOnlyList<TournamentListItem> Items, int Page, int PageSize, int Total);
 
 /// <summary>A published tournament: its name and the module's finished HTML fragments by name (already checked as safe).</summary>
-public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections)
+public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections, string? Sport = null)
 {
     /// <summary>The order the sections are shown in.</summary>
     public static readonly string[] Order = ["standings", "bracket", "fixtures", "teams"];
@@ -34,7 +34,7 @@ public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, Dat
         if (root["sections"] is JsonObject given)
             foreach (var (name, html) in given)
                 if (html is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 && WidgetsPage.IsSafe(s)) sections[name] = s;
-        return new TournamentView(Int(root, "id"), Str(root, "name"), Date(root, "startsOn"), Date(root, "endsOn"), sections);
+        return new TournamentView(Int(root, "id"), Str(root, "name"), Date(root, "startsOn"), Date(root, "endsOn"), sections, Str(root, "sport") is { Length: > 0 } sport ? sport : null);
     }
 
     internal static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
