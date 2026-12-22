@@ -31,6 +31,13 @@ public sealed class TournamentPagesTests
                 : null);
         }
 
+        public Task<TournamentReportMatch?> GetReportMatchAsync(string reportPublicId, string language, CancellationToken ct)
+        {
+            Asked.Add($"report {reportPublicId} {language}");
+            if (Failing) throw new SiteSourceException("The Tournament module answered 500.");
+            return Task.FromResult<TournamentReportMatch?>(reportPublicId == "rep1" ? new TournamentReportMatch(1, "دوري <الصيف>", "الأهلي", "الزمالك", 2, 1) : null);
+        }
+
         public Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct) =>
             Task.FromResult<TournamentTeamView?>(id == 1 && teamId == 7 ? new TournamentTeamView(1, 7, "الأهلي", "<section class=\"tournament-team\"><h2><bdi>الأهلي</bdi></h2></section>") : null);
     }
@@ -210,5 +217,57 @@ public sealed class TournamentPagesTests
 
         json.ShouldNotContain("<");
         System.Text.Json.Nodes.JsonNode.Parse(json)!.AsArray().Count.ShouldBe(3);
+    }
+    private Task<SiteResponse> GetPost(string path, string publicId, bool enabled = true, string? reportPrefix = null) =>
+        Samples.Pages(_source, tournaments: _tournaments,
+                options: new SiteOptions { CacheSeconds = 0, Tournaments = { Enabled = enabled, ReportPrefix = reportPrefix ?? "match-reports" } })
+            .GetAsync(new SiteRequest(path, BaseUrl: "https://news.example") { Host = "news.example" }, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task A_match_report_shows_its_match_and_links_the_tournament()
+    {
+        _source.Publish(Samples.Post("rep1", "تقرير", "/match-reports/report-ar", language: "ar"));
+
+        var page = await GetPost("match-reports/report-ar", "rep1");
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("<bdi>الأهلي</bdi> <span dir=\"ltr\">2–1</span> <bdi>الزمالك</bdi>");
+        page.Body.ShouldContain("<a href=\"/ar/tournaments/1\"><bdi>دوري &lt;الصيف&gt;</bdi></a>");
+        page.Body.ShouldNotContain("دوري <الصيف>");
+        _tournaments.Asked.ShouldContain("report rep1 ar");
+    }
+
+    [Fact]
+    public async Task A_post_that_is_not_a_report_or_that_no_match_links_gets_no_card_and_no_question()
+    {
+        _source.Publish(Samples.Post("p1"));
+        _source.Publish(Samples.Post("other", "Other", "/match-reports/other"));
+
+        (await GetPost("news/a-headline", "p1")).Body.ShouldNotContain("site-match");
+        (await GetPost("match-reports/other", "other")).Body.ShouldNotContain("site-match");
+        _tournaments.Asked.ShouldBe(["report other en"]);
+    }
+
+    [Fact]
+    public async Task Switched_off_or_failing_the_report_page_is_shown_without_the_card()
+    {
+        _source.Publish(Samples.Post("rep1", "Report", "/match-reports/report"));
+
+        (await GetPost("match-reports/report", "rep1", enabled: false)).Body.ShouldNotContain("site-match");
+        _tournaments.Asked.ShouldBeEmpty();
+
+        _tournaments.Failing = true;
+        var page = await GetPost("match-reports/report", "rep1");
+        page.Status.ShouldBe(200);
+        page.Body.ShouldNotContain("site-match");
+    }
+
+    [Fact]
+    public void The_report_match_answer_is_read_and_one_without_a_tournament_or_team_is_not()
+    {
+        TournamentReportMatch.Parse("""{"tournamentId":3,"tournamentName":"Cup","home":"A","away":"B","homeScore":null,"awayScore":null}""")
+            .ShouldBe(new TournamentReportMatch(3, "Cup", "A", "B", null, null));
+        TournamentReportMatch.Parse("""{"tournamentId":0,"tournamentName":"Cup","home":"A","away":"B"}""").ShouldBeNull();
+        TournamentReportMatch.Parse("""{"tournamentId":3,"tournamentName":"Cup","home":"","away":"B"}""").ShouldBeNull();
     }
 }
