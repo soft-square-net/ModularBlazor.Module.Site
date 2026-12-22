@@ -271,7 +271,8 @@ public static class Samples
         IAdsSource? ads = null, AdsMemory? adsMemory = null, soft.square.net.WebApi.Modules.Site.UseCases.Audience.IAudienceSource? audience = null,
         soft.square.net.WebApi.Modules.Site.UseCases.Widgets.IWidgetsSource? widgets = null, soft.square.net.WebApi.Modules.Site.UseCases.Widgets.WidgetsMemory? widgetsMemory = null,
         soft.square.net.WebApi.Modules.Site.UseCases.Templates.ISiteTemplatesSource? templates = null, soft.square.net.WebApi.Modules.Site.UseCases.Templates.TemplatesMemory? templatesMemory = null,
-        soft.square.net.WebApi.Modules.Site.UseCases.Tournaments.ITournamentsSource? tournaments = null)
+        soft.square.net.WebApi.Modules.Site.UseCases.Tournaments.ITournamentsSource? tournaments = null,
+        soft.square.net.WebApi.Modules.Site.UseCases.ModulePages.IModulePagesSource? modulePages = null)
     {
         options ??= new SiteOptions { CacheSeconds = 0 };
         state ??= new FakeState();
@@ -291,7 +292,7 @@ public static class Samples
             templates is null ? null : new soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteTemplates(templates,
                 cache ?? new SiteCache(monitor, clock, NullLogger<SiteCache>.Instance), state, new TestTenant(), monitor,
                 templatesMemory ?? new soft.square.net.WebApi.Modules.Site.UseCases.Templates.TemplatesMemory(), clock, NullLogger<soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteTemplates>.Instance),
-            tournaments);
+            tournaments, modulePages);
     }
 
     /// <summary>Module.Seo's settings of a site in Arabic and English on one host, AMP off, tag pages at /tags.</summary>

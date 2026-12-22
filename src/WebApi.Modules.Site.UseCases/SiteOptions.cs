@@ -76,6 +76,12 @@ public sealed class SiteOptions
     /// <summary>The tournament pages (<c>Site:Tournaments:*</c>), from the tenant's Tournament module (off by default).</summary>
     public Tournaments.TournamentsOptions Tournaments { get; set; } = new();
 
+    /// <summary>
+    /// Pages any module serves on the public site (<c>Site:ModulePages:{key}:*</c>): a prefix and the module's pages endpoint
+    /// (see <see cref="ModulePages.ModulePagesOptions"/>). Empty by default.
+    /// </summary>
+    public Dictionary<string, ModulePages.ModulePagesOptions> ModulePages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The newsletter sign-up pages and their calls to the Audience service (off by default).</summary>
     public Audience.AudienceOptions Audience { get; set; } = new();
 }

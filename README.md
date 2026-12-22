@@ -265,6 +265,23 @@ page's own CSP. A fragment that could run script is dropped, as with widgets. Te
 `Site:Tournaments:ArabicDigits=true` asks for Arabic-Indic digits on Arabic pages. A draft, an unknown id or a missing module is a 404;
 a module that fails is a 503. Answers are revalidated every time (a result must show at once). A tournament page carries JSON-LD: a schema.org `SportsEvent` (name, sport, start and end date, language, address) and a `BreadcrumbList`; there is no event per match because matches have no dates yet. Sitemap entries for tournaments are not written yet.
 
+## Module pages (any module)
+
+A module with an anonymous public API can have pages on the site without Site knowing it. Off until configured, one entry per module:
+
+```json
+"Site": { "ModulePages": { "realestate": { "Enabled": true, "Prefix": "properties", "Api": "api/realestate/public/pages",
+  "Titles": { "ar": "العقارات", "en": "Properties" } } } }
+```
+
+Every address `/{lang}/{prefix}[/…]` (any depth, `?page=` and the module's own query) is answered by
+`GET {Api}?lang=&base=&path=&page=&query=` (tenant in `X-Tenant`; `base` is the folder, `/ar/properties`, for the addresses in the HTML; `path` is what follows the prefix, `query` the query without `lang` and `page`).
+The module answers JSON: `{ title, description?, section?, html, canonical?, previous?, next?, noindex?, breadcrumbs?: [{ name, path }], jsonLd?: [ object ] }`.
+Addresses in it are relative to the folder (`/12`, `?page=2`); anything with a scheme, a host or `//` refuses the page. Site draws the frame
+(language, direction, head, canonical, previous/next links, a `BreadcrumbList`, the module's JSON-LD with `<` escaped), no script, the page's own
+CSP, revalidated every time. HTML that could run script is refused; a plain `<form method="get" action="/…">` to the site is allowed (a search), and the page may show images from the site and https. A 404 (or 401) from the module is a 404, anything else that is not 200 is a 503.
+The address is canonical or redirected (`/EN/Properties/` → `/en/properties`). Tournaments keep their own, older pages.
+
 ## Widgets
 
 A tenant with the **Widgets module** (`ModularBlazor.Module.Widgets`) gets boxes in its pages: a sidebar on the home, section, tag and

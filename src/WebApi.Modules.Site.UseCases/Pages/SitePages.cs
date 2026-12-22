@@ -91,7 +91,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
     IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null,
-    SiteTemplates? templates = null, ITournamentsSource? tournaments = null)
+    SiteTemplates? templates = null, ITournamentsSource? tournaments = null, ModulePages.IModulePagesSource? modulePages = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -163,6 +163,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (options.CurrentValue.Tournaments is { Enabled: true } tournamentOptions && tournaments is not null
             && settings.LanguageOf(segments[0]) is { } tournamentLanguage && segments.Length > 1 && segments[1] == tournamentOptions.Prefix)
             return await TournamentAsync(request, lang, settings, tournamentOptions, tournamentLanguage, segments, trailing, ct);
+
+        if (modulePages is not null && segments.Length > 1 && settings.LanguageOf(segments[0]) is { } modulePageLanguage
+            && ModulePagesAt(segments[1]) is { } modulePageOptions)
+            return await ModulePageAsync(request, lang, settings, modulePageOptions, modulePageLanguage, segments, trailing, ct);
 
         if (settings.LanguageOf(segments[0]) is { } language && ListOf(segments, settings) is { } list)
         {
@@ -971,6 +975,41 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 return NotFound(request, lang);
         }
     }
+
+    /// <summary>The enabled module pages whose folder is <paramref name="prefix"/> (matched ignoring case), if any.</summary>
+    private ModulePages.ModulePagesOptions? ModulePagesAt(string prefix) =>
+        options.CurrentValue.ModulePages.Values.FirstOrDefault(o => o.Enabled && o.Prefix.Length > 0 && o.Api.Length > 0
+            && string.Equals(o.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// <c>/{lang}/{prefix}[/…]</c> from a module's pages endpoint (<see cref="ModulePages.ModulePagesOptions"/>): the module owns what is
+    /// inside the page, Site the address, the frame, the head and the caching. Never cached (the module's data may change at once);
+    /// a module that fails is 503, a page it does not have 404.
+    /// </summary>
+    private async Task<SiteResponse> ModulePageAsync(SiteRequest request, string? lang, SiteSettings settings, ModulePages.ModulePagesOptions o, string language,
+        string[] segments, bool trailing, CancellationToken ct)
+    {
+        var folder = SiteAddress.Encode($"/{language}/{o.Prefix.ToLowerInvariant()}");
+        // The language in its own letters, the prefix in lower case and no trailing slash: /EN/Properties/ → /en/properties.
+        if (segments[0] != language || segments[1] != o.Prefix.ToLowerInvariant() || trailing)
+            return Redirect(SiteAddress.Encode("/" + string.Join('/', new[] { language, o.Prefix.ToLowerInvariant() }.Concat(segments[2..]))) + (request.Query is { Length: > 0 } q ? "?" + q : ""));
+        var query = ModuleQuery(request.Query);
+        if (query.Length > ModulePages.ModulePage.MaxQuery) return NotFound(request, lang);
+        var page = int.TryParse(request.Page, out var p) && p is >= 1 and <= MaxPage ? p : 1;
+        var path = string.Join('/', segments[2..]);
+        var answer = await modulePages!.GetAsync(o, language, folder, path, query, page, ct);
+        if (answer is null) return NotFound(request, lang);
+        var section = answer.Section ?? (o.Titles.TryGetValue(language, out var title) ? title : o.Titles.TryGetValue("en", out var english) ? english : o.Prefix);
+        var requestPath = folder + (path.Length > 0 ? "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString)) : "");
+        var html = ModulePages.ModulePageHtml.Render(language, answer, section, SiteUrls.Home(language), folder, requestPath, request.BaseUrl);
+        return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Revalidate, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
+            VariesByLanguage: true, NoIndex: answer.NoIndex);
+    }
+
+    /// <summary>The query string without the parameters Site itself uses (<c>lang</c>, <c>page</c>).</summary>
+    private static string ModuleQuery(string? query) =>
+        string.Join('&', (query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => !part.StartsWith("lang=", StringComparison.OrdinalIgnoreCase) && !part.StartsWith("page=", StringComparison.OrdinalIgnoreCase)));
 
     private SiteResponse NotFound(SiteRequest request, string? lang)
     {

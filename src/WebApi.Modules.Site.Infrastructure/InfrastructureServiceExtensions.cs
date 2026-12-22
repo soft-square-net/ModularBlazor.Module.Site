@@ -50,6 +50,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IWidgetsSource, WidgetsSiteSource>();
         // The Tournament module's public pages (Site:Tournaments:Enabled).
         services.AddScoped<ITournamentsSource, TournamentsSiteSource>();
+        // Any module's public pages (Site:ModulePages:*).
+        services.AddScoped<soft.square.net.WebApi.Modules.Site.UseCases.ModulePages.IModulePagesSource, ModulePagesSiteSource>();
         services.AddSingleton<WidgetsMemory>();
         services.AddScoped<SiteWidgets>();
         // SiteTemplates' public answers (how the home, section and tag pages are laid out), cached, failing open.
