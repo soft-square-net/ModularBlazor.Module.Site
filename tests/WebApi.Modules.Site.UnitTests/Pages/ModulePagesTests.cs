@@ -14,9 +14,9 @@ public sealed class ModulePagesTests
         public bool Failing { get; set; }
         public List<string> Asked { get; } = [];
 
-        public Task<ModulePage?> GetAsync(ModulePagesOptions options, string language, string path, string query, int page, CancellationToken ct)
+        public Task<ModulePage?> GetAsync(ModulePagesOptions options, string language, string folder, string path, string query, int page, CancellationToken ct)
         {
-            Asked.Add($"{language}|{path}|{query}|{page}");
+            Asked.Add($"{language}|{folder}|{path}|{query}|{page}");
             if (Failing) throw new SiteSourceException("The module answered 500.");
             if (path is not ("" or "12")) return Task.FromResult<ModulePage?>(null);
             return Task.FromResult<ModulePage?>(ModulePage.Parse(path == "" ? ListJson : DetailJson));
@@ -57,7 +57,7 @@ public sealed class ModulePagesTests
         page.Body.ShouldContain("class=\"re-list\"");
         page.Body.ShouldContain("<link rel=\"next\" href=\"https://news.example/ar/properties?page=2\">");
         page.ContentSecurityPolicy.ShouldBe(ModulePageHtml.Csp);
-        _module.Asked.ShouldBe(["ar||" + "|1"]);
+        _module.Asked.ShouldBe(["ar|/ar/properties|||1"]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class ModulePagesTests
     {
         await Get("en/properties", query: "lang=en&city=cairo&page=3", page: "3");
 
-        _module.Asked.ShouldBe(["en||city=cairo|3"]);
+        _module.Asked.ShouldBe(["en|/en/properties||city=cairo|3"]);
     }
 
     [Theory]

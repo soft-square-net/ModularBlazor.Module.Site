@@ -997,7 +997,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (query.Length > ModulePages.ModulePage.MaxQuery) return NotFound(request, lang);
         var page = int.TryParse(request.Page, out var p) && p is >= 1 and <= MaxPage ? p : 1;
         var path = string.Join('/', segments[2..]);
-        var answer = await modulePages!.GetAsync(o, language, path, query, page, ct);
+        var answer = await modulePages!.GetAsync(o, language, folder, path, query, page, ct);
         if (answer is null) return NotFound(request, lang);
         var section = answer.Section ?? (o.Titles.TryGetValue(language, out var title) ? title : o.Titles.TryGetValue("en", out var english) ? english : o.Prefix);
         var requestPath = folder + (path.Length > 0 ? "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString)) : "");

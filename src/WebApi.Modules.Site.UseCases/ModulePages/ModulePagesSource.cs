@@ -31,9 +31,10 @@ public sealed class ModulePagesOptions
 /// <summary>The module's pages endpoint. Null when the module is not active for the tenant or has no page there; throws <see cref="Sources.SiteSourceException"/> when it cannot answer.</summary>
 public interface IModulePagesSource
 {
+    /// <param name="folder">The module's folder on the site, encoded (<c>/ar/properties</c>): the base of every address in the module's HTML.</param>
     /// <param name="path">What follows the prefix, without a leading slash, such as <c>12</c> or <c>12/floor-plan</c> (empty for the module's home page).</param>
     /// <param name="query">The page's query string as the reader sent it (without <c>?</c> and without <c>page</c>, <c>lang</c>), at most <see cref="ModulePage.MaxQuery"/> characters.</param>
-    Task<ModulePage?> GetAsync(ModulePagesOptions options, string language, string path, string query, int page, CancellationToken ct);
+    Task<ModulePage?> GetAsync(ModulePagesOptions options, string language, string folder, string path, string query, int page, CancellationToken ct);
 }
 
 /// <summary>An address inside the module's folder: <c>""</c> (the folder itself), <c>/12</c>, <c>?page=2</c> or <c>/12?x=1</c>.</summary>

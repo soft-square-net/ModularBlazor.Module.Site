@@ -15,9 +15,9 @@ namespace soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 /// </summary>
 public sealed class ModulePagesSiteSource(SiteHttpClient http, ITenantContext tenant, IOptionsMonitor<SiteOptions> options) : IModulePagesSource
 {
-    public async Task<ModulePage?> GetAsync(ModulePagesOptions module, string language, string path, string query, int page, CancellationToken ct)
+    public async Task<ModulePage?> GetAsync(ModulePagesOptions module, string language, string folder, string path, string query, int page, CancellationToken ct)
     {
-        var url = $"{module.Api.Trim('/')}?lang={Uri.EscapeDataString(language)}&path={Uri.EscapeDataString(path)}&page={page}&query={Uri.EscapeDataString(query)}";
+        var url = $"{module.Api.Trim('/')}?lang={Uri.EscapeDataString(language)}&base={Uri.EscapeDataString(folder)}&path={Uri.EscapeDataString(path)}&page={page}&query={Uri.EscapeDataString(query)}";
         var name = $"The module at {module.Api}";
         using var response = await http.SendAsync(options.CurrentValue, tenant.Required.Id, name, url, ct);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound) return null;

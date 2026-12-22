@@ -275,11 +275,11 @@ A module with an anonymous public API can have pages on the site without Site kn
 ```
 
 Every address `/{lang}/{prefix}[/…]` (any depth, `?page=` and the module's own query) is answered by
-`GET {Api}?lang=&path=&page=&query=` (tenant in `X-Tenant`; `path` is what follows the prefix, `query` the query without `lang` and `page`).
+`GET {Api}?lang=&base=&path=&page=&query=` (tenant in `X-Tenant`; `base` is the folder, `/ar/properties`, for the addresses in the HTML; `path` is what follows the prefix, `query` the query without `lang` and `page`).
 The module answers JSON: `{ title, description?, section?, html, canonical?, previous?, next?, noindex?, breadcrumbs?: [{ name, path }], jsonLd?: [ object ] }`.
 Addresses in it are relative to the folder (`/12`, `?page=2`); anything with a scheme, a host or `//` refuses the page. Site draws the frame
 (language, direction, head, canonical, previous/next links, a `BreadcrumbList`, the module's JSON-LD with `<` escaped), no script, the page's own
-CSP, revalidated every time. HTML that could run script is refused. A 404 (or 401) from the module is a 404, anything else that is not 200 is a 503.
+CSP, revalidated every time. HTML that could run script is refused; a plain `<form method="get" action="/…">` to the site is allowed (a search), and the page may show images from the site and https. A 404 (or 401) from the module is a 404, anything else that is not 200 is a 503.
 The address is canonical or redirected (`/EN/Properties/` → `/en/properties`). Tournaments keep their own, older pages.
 
 ## Widgets
