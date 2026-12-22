@@ -119,12 +119,12 @@ public sealed partial record ModulePage(string Title, string? Description, strin
         var rest = SafeForm().Replace(html, "");
         // A post form only inside the module's own folder, and only when the tenant accepts forms (a folder was given).
         if (folder is { Length: > 0 } && Regex.IsMatch(folder, "^/[A-Za-z0-9_%-]+(/[A-Za-z0-9_%-]+)*$"))
-            rest = Regex.Replace(rest, "<form method=\"post\" action=\"" + Regex.Escape(folder) + "(/[^\"\\s<>\\\\?#]*)?\">", "", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(500));
+            rest = Regex.Replace(rest, "<form method=\"post\" action=\"" + Regex.Escape(folder) + "(/[^\"\\s<>\\\\?#]*)?\"( class=\"[A-Za-z0-9_ -]{1,100}\")?( id=\"[A-Za-z0-9_-]{1,100}\")?>", "", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(500));
         rest = rest.Replace("</form>", "", StringComparison.OrdinalIgnoreCase);
         return !Unsafe().IsMatch(rest);
     }
 
-    [GeneratedRegex("<form method=\"get\" action=\"/(?!/)[^\"\\s<>\\\\]*\">", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
+    [GeneratedRegex("<form method=\"get\" action=\"/(?!/)[^\"\\s<>\\\\]*\"( class=\"[A-Za-z0-9_ -]{1,100}\")?( id=\"[A-Za-z0-9_-]{1,100}\")?>", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
     private static partial Regex SafeForm();
 
     [GeneratedRegex(@"<\s*(script|style|iframe|frame|object|embed|link|meta|base|form|svg|math|template|noscript)\b|<!--|\bon[a-z]+\s*=|\bform(action|method|target|enctype)\s*=|(java|vb)script\s*:|data\s*:\s*text/html",

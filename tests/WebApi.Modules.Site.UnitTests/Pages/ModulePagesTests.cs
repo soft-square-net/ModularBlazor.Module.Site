@@ -175,6 +175,15 @@ public sealed class ModulePagesTests
     }
 
     [Fact]
+    public void The_real_estate_modules_detail_page_with_its_enquiry_form_passes_the_check()
+    {
+        // As Module.RealEstate writes it with its LeadForm setting on: a post form inside its folder, a hidden honeypot, the consent box.
+        const string detail = "<article class=\"re-detail\"><p class=\"re-price\"><strong>٢٬٥٠٠٬٠٠٠ جنيه</strong> <span class=\"meta\">للبيع</span></p><dl class=\"re-facts\"><dt>النوع</dt><dd>Residential &#183; Apartment</dd><dt>غرف النوم</dt><dd>٣</dd><dt>الحمامات</dt><dd>٢</dd><dt>المساحة</dt><dd>١٨٠ م&#178;</dd><dt>المدينة</dt><dd>القاهرة</dd></dl><p class=\"re-map\"><a href=\"https://www.openstreetmap.org/?mlat=30.0131&amp;mlon=31.4381#map=17/30.0131/31.4381\" rel=\"noopener noreferrer nofollow\">عرض على الخريطة (OpenStreetMap)</a></p><form method=\"post\" action=\"/ar/properties/5/inquire\" class=\"re-lead\" id=\"inquire\"><h2>استفسر عن هذا العقار</h2><input type=\"hidden\" name=\"listing\" value=\"8d4899ec-0b45-4dc7-b45e-cc8c6cfcc356\"><label>الاسم <input name=\"name\" maxlength=\"120\" required value=\"\"></label><label>الهاتف <input name=\"phone\" type=\"tel\" maxlength=\"40\" value=\"\"></label><label>البريد الإلكتروني <input name=\"email\" type=\"email\" maxlength=\"200\" value=\"\"></label><label>الرسالة <textarea name=\"message\" rows=\"4\" maxlength=\"2000\"></textarea></label><div hidden aria-hidden=\"true\"><label>Website <input name=\"website\" tabindex=\"-1\" autocomplete=\"off\"></label></div><label class=\"re-consent\"><input type=\"checkbox\" name=\"consent\" value=\"on\" required> أوافق على أن تحتفظ الوكالة بالاسم ووسيلة التواصل والرسالة التي أرسلتها، وأن تستخدمها فقط للرد على استفساري عن هذا العقار. تُحفظ البيانات 12 شهراً ثم تُحذف، ويحق لي طلب الاطلاع عليها أو حذفها في أي وقت.</label><p class=\"re-privacy\"><a href=\"/privacy\" rel=\"noopener noreferrer\">سياسة الخصوصية</a></p><button type=\"submit\">إرسال</button></form><p><a href=\"/ar/properties\">العودة إلى البحث</a></p></article>";
+        ModulePage.IsSafeHtml(detail, "/ar/properties").ShouldBeTrue();
+        ModulePage.IsSafeHtml(detail).ShouldBeFalse(); // the same page while AcceptForms is off
+    }
+
+    [Fact]
     public async Task Switched_off_the_addresses_are_ordinary_ones()
     {
         (await Get("ar/properties", enabled: false)).Status.ShouldBe(404);
@@ -186,6 +195,10 @@ public sealed class ModulePagesTests
     {
         ModulePage.IsSafeHtml("<form method=\"get\" action=\"/ar/properties\"><input name=\"city\"><button>go</button></form>").ShouldBeTrue();
         ModulePage.IsSafeHtml("<form method=\"post\" action=\"/ar/properties\"></form>").ShouldBeFalse();
+        // A class and an id on the form (as Module.RealEstate writes its search form), but no other attribute.
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"/ar/properties\" class=\"re-search\" id=\"s\"></form>").ShouldBeTrue();
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"/ar/properties\" class=\"x\" onsubmit=\"y\"></form>").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"/ar/properties\" class=\"x&quot;\"></form>").ShouldBeFalse();
         ModulePage.IsSafeHtml("<form method=\"get\" action=\"https://evil.example/\"></form>").ShouldBeFalse();
         ModulePage.IsSafeHtml("<form method=\"get\" action=\"//evil.example/\"></form>").ShouldBeFalse();
     }
