@@ -13,6 +13,15 @@ public sealed class ModulePagesTests
     {
         public bool Failing { get; set; }
         public List<string> Asked { get; } = [];
+        public List<string> Posted { get; } = [];
+        public string PostAnswer { get; set; } = ThanksJson;
+
+        public Task<ModulePage?> PostAsync(ModulePagesOptions options, string language, string folder, string path, IReadOnlyDictionary<string, string> fields, CancellationToken ct)
+        {
+            Posted.Add($"{language}|{folder}|{path}|" + string.Join(",", fields.OrderBy(f => f.Key).Select(f => $"{f.Key}={f.Value}")));
+            if (Failing) throw new SiteSourceException("The module answered 500.");
+            return Task.FromResult<ModulePage?>(path == "12/inquire" ? ModulePage.Parse(PostAnswer, folder) : null);
+        }
 
         public Task<ModulePage?> GetAsync(ModulePagesOptions options, string language, string folder, string path, string query, int page, CancellationToken ct)
         {
@@ -22,6 +31,10 @@ public sealed class ModulePagesTests
             return Task.FromResult<ModulePage?>(ModulePage.Parse(path == "" ? ListJson : DetailJson));
         }
     }
+
+    private const string ThanksJson = """
+        { "title": "تم الإرسال", "html": "<p>شكراً</p>" }
+        """;
 
     private const string ListJson = """
         { "title": "عقارات", "description": "بحث", "html": "<ul class=\"re-list\"><li><a href=\"/ar/properties/12\">شقة</a></li></ul>",
@@ -98,6 +111,67 @@ public sealed class ModulePagesTests
         (await Get("ar/properties/99")).Status.ShouldBe(404);
         _module.Failing = true;
         (await Get("ar/properties")).Status.ShouldBe(503);
+    }
+
+    private Task<SiteResponse> Post(string path, bool accept = true, params (string, string)[] fields) =>
+        Samples.Pages(_source, modulePages: _module, options: new SiteOptions
+        {
+            CacheSeconds = 0,
+            ModulePages = { ["realestate"] = new ModulePagesOptions { Enabled = true, AcceptForms = accept, Prefix = "properties", Api = "api/realestate/public/pages",
+                Titles = { ["ar"] = "العقارات" } } },
+        }).PostAsync(new SiteRequest(path, BaseUrl: "https://news.example") { Host = "news.example" },
+            fields.ToDictionary(f => f.Item1, f => f.Item2), TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task A_post_to_a_module_that_accepts_forms_shows_the_modules_page_never_cached_and_not_indexed()
+    {
+        var page = await Post("ar/properties/12/inquire", true, ("name", "منى"), ("consent", "on"));
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("شكراً");
+        page.Body.ShouldContain("dir=\"rtl\"");
+        page.Caching.ShouldBe(SiteCaching.Never);
+        page.NoIndex.ShouldBeTrue();
+        _module.Posted.ShouldBe(["ar|/ar/properties|12/inquire|consent=on,name=منى"]);
+    }
+
+    [Fact]
+    public async Task The_modules_refusal_status_is_the_pages_status_and_other_statuses_are_not_let_through()
+    {
+        _module.PostAnswer = """{ "title": "t", "html": "<p>x</p>", "status": 429 }""";
+        (await Post("ar/properties/12/inquire")).Status.ShouldBe(429);
+        _module.PostAnswer = """{ "title": "t", "html": "<p>x</p>", "status": 302 }""";
+        (await Post("ar/properties/12/inquire")).Status.ShouldBe(200);
+    }
+
+    [Theory]
+    [InlineData("ar/properties/12/inquire", false)] // the module does not accept forms
+    [InlineData("ar/properties/99/inquire", true)] // an address the module does not have
+    [InlineData("ar/properties", true)] // the folder itself takes no post
+    [InlineData("AR/properties/12/inquire", true)] // not the canonical address
+    [InlineData("ar/other/12/inquire", true)] // not a module's folder
+    public async Task A_post_that_has_no_page_is_a_404(string path, bool accept) => (await Post(path, accept)).Status.ShouldBe(404);
+
+    [Fact]
+    public async Task A_module_that_fails_a_post_is_a_503_and_never_cached()
+    {
+        _module.Failing = true;
+        var page = await Post("ar/properties/12/inquire");
+
+        page.Status.ShouldBe(503);
+        page.Caching.ShouldBe(SiteCaching.Never);
+    }
+
+    [Fact]
+    public void A_post_form_is_let_through_only_inside_the_modules_folder_and_only_when_a_folder_is_given()
+    {
+        const string form = "<form method=\"post\" action=\"/ar/properties/12/inquire\"><input name=\"name\"><button>go</button></form>";
+        ModulePage.IsSafeHtml(form, "/ar/properties").ShouldBeTrue();
+        ModulePage.IsSafeHtml(form).ShouldBeFalse(); // AcceptForms off: no folder given
+        ModulePage.IsSafeHtml(form, "/ar/other").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"post\" action=\"/ar/news/x\"></form>", "/ar/properties").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"post\" action=\"https://evil.example/\"></form>", "/ar/properties").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"post\" action=\"/ar/properties/x\"><button formaction=\"/ar/news\">go</button></form>", "/ar/properties").ShouldBeFalse();
     }
 
     [Fact]

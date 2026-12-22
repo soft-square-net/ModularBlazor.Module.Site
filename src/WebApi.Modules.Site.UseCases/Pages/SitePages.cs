@@ -1029,6 +1029,39 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             VariesByLanguage: true, NoIndex: answer.NoIndex);
     }
 
+    /// <summary>
+    /// A form posted to <c>/{language}/{prefix}/…</c> of a module with <see cref="ModulePages.ModulePagesOptions.AcceptForms"/>: the module
+    /// answers the page to show (a thank-you, or the form again with what to fix). Never cached, never indexed; a module that fails is 503,
+    /// an address it does not have, or a module that does not accept forms, 404. The caller has checked that the post came from the site's own pages.
+    /// </summary>
+    public async Task<SiteResponse> PostAsync(SiteRequest request, IReadOnlyDictionary<string, string> fields, CancellationToken ct)
+    {
+        var lang = SiteAddress.IsCulture(request.Lang) ? request.Lang : null;
+        try
+        {
+            var settings = _settings = await seo.SettingsAsync(ct);
+            var segments = request.Path.Length == 0 || request.Path.EndsWith('/') ? null : SiteAddress.Segments(request.Path);
+            if (modulePages is null || segments is null || segments.Length < 3 || settings.LanguageOf(segments[0]) is not { } language
+                || ModulePagesAt(segments[1]) is not { AcceptForms: true } o
+                || segments[0] != language || segments[1] != o.Prefix.ToLowerInvariant())
+                return NotFound(request, lang);
+            var folder = SiteAddress.Encode($"/{language}/{o.Prefix.ToLowerInvariant()}");
+            var answer = await modulePages.PostAsync(o, language, folder, string.Join('/', segments[2..]), fields, ct);
+            if (answer is null) return NotFound(request, lang);
+            var section = answer.Section ?? (o.Titles.TryGetValue(language, out var title) ? title : o.Titles.TryGetValue("en", out var english) ? english : o.Prefix);
+            var requestPath = folder + "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString));
+            var html = ModulePages.ModulePageHtml.Render(language, answer, section, SiteUrls.Home(language), folder, requestPath, request.BaseUrl);
+            return new SiteResponse(answer.Status, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
+                VariesByLanguage: true, NoIndex: true);
+        }
+        catch (SiteSourceException e)
+        {
+            log.LogWarning(e, "The module could not answer the post to /{Path}", request.Path);
+            var text = SiteText.For(ErrorCulture(request, lang));
+            return Message(503, text, text.UnavailableTitle, text.UnavailableText, SiteCaching.Never);
+        }
+    }
+
     /// <summary>The query string without the parameters Site itself uses (<c>lang</c>, <c>page</c>).</summary>
     private static string ModuleQuery(string? query) =>
         string.Join('&', (query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries)
