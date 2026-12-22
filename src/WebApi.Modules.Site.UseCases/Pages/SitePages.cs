@@ -957,7 +957,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var view = await tournaments!.GetAsync(tournamentId, language, digits, ct);
                 if (view is null) return NotFound(request, lang);
                 var canonical = $"{list}/{tournamentId}";
-                return Page(TournamentPages.Tournament(language, view, home, list, canonical, team => $"{canonical}/teams/{team}"));
+                return Page(TournamentPages.Tournament(language, view, home, list, canonical, team => $"{canonical}/teams/{team}", request.BaseUrl));
             }
             case [var id, "teams", var teamSegment] when int.TryParse(id, out var tournamentId) && int.TryParse(teamSegment, out var teamId) && tournamentId > 0 && teamId > 0:
             {
