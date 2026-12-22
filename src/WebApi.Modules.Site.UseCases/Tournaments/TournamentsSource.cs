@@ -1,0 +1,82 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
+
+namespace soft.square.net.WebApi.Modules.Site.UseCases.Tournaments;
+
+/// <summary>
+/// The Tournament module's anonymous public API (<c>/api/tournament/public</c>, tenant in <c>X-Tenant</c>). Every method returns
+/// null when the module is not active for the tenant or the tournament is not published; throws
+/// <see cref="Sources.SiteSourceException"/> when the module cannot answer (the site then answers 503).
+/// </summary>
+public interface ITournamentsSource
+{
+    Task<TournamentList?> ListAsync(string language, int page, CancellationToken ct);
+    Task<TournamentView?> GetAsync(int id, string language, bool arabicDigits, CancellationToken ct);
+    Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct);
+}
+
+public sealed record TournamentListItem(int Id, string Name, string Sport, DateOnly? StartsOn, DateOnly? EndsOn, int TeamCount);
+
+public sealed record TournamentList(IReadOnlyList<TournamentListItem> Items, int Page, int PageSize, int Total);
+
+/// <summary>A published tournament: its name and the module's finished HTML fragments by name (already checked as safe).</summary>
+public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections)
+{
+    /// <summary>The order the sections are shown in.</summary>
+    public static readonly string[] Order = ["standings", "bracket", "fixtures", "teams"];
+
+    /// <summary>The module's JSON <c>{ id, name, startsOn, endsOn, sections }</c>; a section that is not safe HTML is left out.</summary>
+    public static TournamentView Parse(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The tournament answer is not a JSON object.");
+        var sections = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (root["sections"] is JsonObject given)
+            foreach (var (name, html) in given)
+                if (html is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 && WidgetsPage.IsSafe(s)) sections[name] = s;
+        return new TournamentView(Int(root, "id"), Str(root, "name"), Date(root, "startsOn"), Date(root, "endsOn"), sections);
+    }
+
+    internal static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
+    internal static string Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+    internal static DateOnly? Date(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) && DateOnly.TryParse(s, out var d) ? d : null;
+}
+
+/// <summary>One team's page in a published tournament.</summary>
+public sealed record TournamentTeamView(int TournamentId, int TeamId, string Name, string Html)
+{
+    public static TournamentTeamView Parse(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The team answer is not a JSON object.");
+        var html = TournamentView.Str(root, "html");
+        return new TournamentTeamView(TournamentView.Int(root, "tournamentId"), TournamentView.Int(root, "teamId"), TournamentView.Str(root, "name"),
+            WidgetsPage.IsSafe(html) ? html : "");
+    }
+}
+
+/// <summary>The list answer <c>{ items: [ { id, name, sport, startsOn, endsOn, teamCount } ], page, pageSize, total }</c>.</summary>
+public static class TournamentListJson
+{
+    public static TournamentList Parse(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The tournament list is not a JSON object.");
+        var items = root["items"] is JsonArray list
+            ? list.OfType<JsonObject>().Select(o => new TournamentListItem(TournamentView.Int(o, "id"), TournamentView.Str(o, "name"), TournamentView.Str(o, "sport"),
+                TournamentView.Date(o, "startsOn"), TournamentView.Date(o, "endsOn"), TournamentView.Int(o, "teamCount"))).ToList()
+            : [];
+        return new TournamentList(items, TournamentView.Int(root, "page"), TournamentView.Int(root, "pageSize"), TournamentView.Int(root, "total"));
+    }
+}
+
+/// <summary>Tournament pages on the public site (<c>Site:Tournaments:*</c>).</summary>
+public sealed class TournamentsOptions
+{
+    /// <summary>False (the default): no tournament pages; their addresses are ordinary ones.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>The address folder after the language: <c>/ar/tournaments</c>.</summary>
+    public string Prefix { get; set; } = "tournaments";
+
+    /// <summary>Show Arabic-Indic digits (٠١٢) on Arabic pages.</summary>
+    public bool ArabicDigits { get; set; }
+}

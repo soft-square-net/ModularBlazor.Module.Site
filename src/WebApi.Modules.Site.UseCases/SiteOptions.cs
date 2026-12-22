@@ -73,6 +73,9 @@ public sealed class SiteOptions
     /// <summary>The layout of the home, section and tag pages (<c>Site:Templates:*</c>), from the tenant's SiteTemplates module.</summary>
     public Templates.TemplatesOptions Templates { get; set; } = new();
 
+    /// <summary>The tournament pages (<c>Site:Tournaments:*</c>), from the tenant's Tournament module (off by default).</summary>
+    public Tournaments.TournamentsOptions Tournaments { get; set; } = new();
+
     /// <summary>The newsletter sign-up pages and their calls to the Audience service (off by default).</summary>
     public Audience.AudienceOptions Audience { get; set; } = new();
 }

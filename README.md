@@ -248,6 +248,23 @@ plain text. Site asks for the template once per page and Content for each list.
 - **A post without a design:** other lists never repeat the post itself; its AMP page keeps one column, and a designed
   post keeps its design.
 
+## Tournaments
+
+A tenant with the **Tournament module** (`ModularBlazor.Module.Tournament`) can show its published tournaments. Off by default:
+`Site:Tournaments:Enabled=true`. Three pages, in the language folder like the other lists (`Site:Tournaments:Prefix`, default `tournaments`):
+
+| Address | Page |
+|---|---|
+| `/{lang}/tournaments[?page=]` | the published tournaments, 20 a page |
+| `/{lang}/tournaments/{id}` | one tournament: table(s), knockout bracket, fixtures and teams |
+| `/{lang}/tournaments/{id}/teams/{teamId}` | a team's place and matches |
+
+Site reads the module's anonymous `GET /api/tournament/public/tournaments[/{id}[/teams/{teamId}]]?lang=&digits=` (tenant in `X-Tenant`)
+and wraps its finished HTML in a page: right to left for Arabic (logical CSS only, so tables and the bracket mirror), no script, the
+page's own CSP. A fragment that could run script is dropped, as with widgets. Team names in the fragments become links to the team page.
+`Site:Tournaments:ArabicDigits=true` asks for Arabic-Indic digits on Arabic pages. A draft, an unknown id or a missing module is a 404;
+a module that fails is a 503. Answers are revalidated every time (a result must show at once); the sitemap and JSON-LD come with the SEO phase.
+
 ## Widgets
 
 A tenant with the **Widgets module** (`ModularBlazor.Module.Widgets`) gets boxes in its pages: a sidebar on the home, section, tag and
@@ -381,6 +398,7 @@ Set them on the Host Modules page.
 | `Site:Formats:Exploration` | `10` | Percent of consented readers shown another allowed format (0 to 50), for such a tenant |
 | `Site:Formats:Allowed` | the five starters | Format keys, separated by commas, for such a tenant |
 | `Site:Formats:BeaconUrl` | empty | Readers' beacon, e.g. `https://readers.example.com/v1/formats/beacon`. Empty: nothing is ever sent |
+| `Site:Tournaments:Enabled` | `false` | `true`: the [tournament pages](#tournaments) (`Prefix` `tournaments`, `ArabicDigits` `false`) |
 | `Site:Widgets:Enabled` | `true` | `false`: no tenant's pages show [widgets](#widgets), whatever its Widgets module says |
 | `Site:Templates:Enabled` | `true` | `false`: every page keeps the built-in layout, whatever the SiteTemplates module says |
 | `Site:Ads:Enabled` | `true` | `false`: no tenant's post pages show [ads](#display-ads), whatever its Ads Server says (`/ads.txt` is still served) |
