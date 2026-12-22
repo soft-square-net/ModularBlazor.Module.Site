@@ -616,19 +616,22 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var endpoints = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
         // Every route is anonymous: the site's pages, the three calls the header-bidding script makes, and the four of the newsletter pages.
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
-        var methods = endpoints.ToDictionary(e => e.RoutePattern.RawText!, e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ToArray());
+        // The public page and the module pages' post form share one address: they differ by method.
+        var methods = endpoints.GroupBy(e => e.RoutePattern.RawText!).ToDictionary(g => g.Key, g => g.SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods).ToArray());
         methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
             "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
         methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);
-        methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD"]);
+        methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD", "POST"], ignoreOrder: true);
         methods["/api/site/web/_ads/analytics"].ShouldBe(["POST"]);
         methods["/api/site/web/_ads/house"].ShouldBe(["POST"]);
         methods["/api/site/web/_ads/house-events"].ShouldBe(["POST"]);
         methods["/api/site/web/_ads/media/{id:int}"].ShouldBe(["GET"]);
         methods["/api/site/web/_ads/plan"].ShouldBe(["GET"]);
         methods["/api/site/web/_ads/video-events"].ShouldBe(["POST"]);
-        (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        (await Send(HttpMethod.Delete, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        // A post to a page that takes no form is not a 405 but a 415 (no form) or a 404 (nothing accepts it): it never reaches a module.
+        (await Send(HttpMethod.Post, "/news/x")).StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
     }
 
     [Theory]
