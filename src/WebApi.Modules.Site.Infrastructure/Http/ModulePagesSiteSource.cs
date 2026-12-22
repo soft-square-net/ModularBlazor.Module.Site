@@ -23,7 +23,21 @@ public sealed class ModulePagesSiteSource(SiteHttpClient http, ITenantContext te
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound) return null;
         if (response.StatusCode != HttpStatusCode.OK)
             throw new SiteSourceException($"{name} answered {(int)response.StatusCode}.");
-        try { return ModulePage.Parse(await response.Content.ReadAsStringAsync(ct)); }
+        try { return ModulePage.Parse(await response.Content.ReadAsStringAsync(ct), module.AcceptForms ? folder : null); }
+        catch (JsonException e) { throw new SiteSourceException($"{name} answered a page Site cannot use: {e.Message}", e); }
+    }
+
+    public async Task<ModulePage?> PostAsync(ModulePagesOptions module, string language, string folder, string path, IReadOnlyDictionary<string, string> fields, CancellationToken ct)
+    {
+        var url = $"{module.Api.Trim('/')}?lang={Uri.EscapeDataString(language)}&base={Uri.EscapeDataString(folder)}&path={Uri.EscapeDataString(path)}";
+        var name = $"The module at {module.Api}";
+        var body = JsonSerializer.SerializeToUtf8Bytes(new { fields });
+        using var response = await http.SendAsync(options.CurrentValue, tenant.Required.Id, name, HttpMethod.Post, url, null, body, ct);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound) return null;
+        // 200 is a page; a module may also answer a page with 400/429/503 for a refused post (its own "status" says which).
+        if (response.StatusCode != HttpStatusCode.OK)
+            throw new SiteSourceException($"{name} answered {(int)response.StatusCode}.");
+        try { return ModulePage.Parse(await response.Content.ReadAsStringAsync(ct), folder); }
         catch (JsonException e) { throw new SiteSourceException($"{name} answered a page Site cannot use: {e.Message}", e); }
     }
 }

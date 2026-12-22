@@ -284,8 +284,17 @@ Every address `/{lang}/{prefix}[/…]` (any depth, `?page=` and the module's own
 The module answers JSON: `{ title, description?, section?, html, canonical?, previous?, next?, noindex?, breadcrumbs?: [{ name, path }], jsonLd?: [ object ] }`.
 Addresses in it are relative to the folder (`/12`, `?page=2`); anything with a scheme, a host or `//` refuses the page. Site draws the frame
 (language, direction, head, canonical, previous/next links, a `BreadcrumbList`, the module's JSON-LD with `<` escaped), no script, the page's own
-CSP, revalidated every time. HTML that could run script is refused; a plain `<form method="get" action="/…">` to the site is allowed (a search), and the page may show images from the site and https. A 404 (or 401) from the module is a 404, anything else that is not 200 is a 503.
+CSP, revalidated every time. HTML that could run script is refused; a plain `<form method="get" action="/…">` to the site is allowed (a search; an optional `class="…"` and `id="…"` after the action, no other attribute), and the page may show images from the site and https. A 404 (or 401) from the module is a 404, anything else that is not 200 is a 503.
 The address is canonical or redirected (`/EN/Properties/` → `/en/properties`). Tournaments keep their own, older pages.
+
+**Forms that post** (`"AcceptForms": true` on the module's entry; off by default). The module's HTML may then hold
+`<form method="post" action="{folder}/…">`, an address inside its own folder and nothing else (`formaction` and the like stay refused).
+Site accepts `POST /{lang}/{prefix}/…` only as a plain `application/x-www-form-urlencoded` form from the site's own pages (a browser's `Origin` or
+`Sec-Fetch-Site` naming another site: 403), at most 16 KB, 30 fields, 64 characters a name, 2000 a value (over: 400, nothing cut), and forwards it to
+`POST {Api}?lang=&base=&path=` with the JSON body `{ "fields": { "name": "value" } }`, tenant in `X-Tenant`. **Nothing else of the reader's request goes
+along**: no cookies, no headers, no address. The module answers a page in the same JSON, plus an optional `status` (200, 400, 429 or 503): a
+thank-you page, or the form again with what to fix. The answer is never cached and never indexed (`noindex`); 404 or 401 from the module is a 404, any
+other status than 200 from it a 503. Spam (a hidden field, a cap per hour) is the module's to handle: Site keeps no state.
 
 ## Widgets
 
