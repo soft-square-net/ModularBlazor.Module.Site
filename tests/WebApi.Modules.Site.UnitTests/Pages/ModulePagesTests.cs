@@ -107,6 +107,15 @@ public sealed class ModulePagesTests
         _module.Asked.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void A_plain_get_form_to_the_site_is_let_through_and_no_other_form()
+    {
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"/ar/properties\"><input name=\"city\"><button>go</button></form>").ShouldBeTrue();
+        ModulePage.IsSafeHtml("<form method=\"post\" action=\"/ar/properties\"></form>").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"https://evil.example/\"></form>").ShouldBeFalse();
+        ModulePage.IsSafeHtml("<form method=\"get\" action=\"//evil.example/\"></form>").ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("""{"title":"t","html":"<script>x</script>"}""")]
     [InlineData("""{"title":"t","html":"<p>x</p>","next":"https://evil.example/"}""")]

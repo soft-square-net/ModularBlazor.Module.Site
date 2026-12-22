@@ -59,7 +59,7 @@ public sealed partial record ModulePage(string Title, string? Description, strin
     {
         var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The page is not a JSON object.");
         var html = Str(root, "html");
-        if (html.Length == 0 || !WidgetsPage.IsSafe(html)) throw new JsonException("The page has no safe HTML.");
+        if (!IsSafeHtml(html)) throw new JsonException("The page has no safe HTML.");
         var title = Str(root, "title").Trim();
         if (title.Length is 0 or > 300) throw new JsonException("The page has no title.");
         string? Link(string key) => Str(root, key) is { Length: > 0 } v ? (IsRelativeAddress(v) ? v : throw new JsonException($"The {key} address is not relative.")) : null;
@@ -81,6 +81,27 @@ public sealed partial record ModulePage(string Title, string? Description, strin
         return new ModulePage(title, Str(root, "description") is { Length: > 0 } d ? d : null, Str(root, "section") is { Length: > 0 } s ? s : null, html,
             Link("canonical"), Link("previous"), Link("next"), root["noindex"] is JsonValue n && n.TryGetValue<bool>(out var no) && no, crumbs, ld);
     }
+
+    public const int MaxHtml = 150_000;
+
+    /// <summary>
+    /// False for HTML that is empty, too long, or holds a script, style, frame, object, other form than a plain
+    /// <c>&lt;form method="get" action="/path"&gt;</c> to an address of the site, an event handler, a comment or a <c>javascript:</c> address.
+    /// A search needs its form; nothing else of a form is let through.
+    /// </summary>
+    public static bool IsSafeHtml(string html)
+    {
+        if (html.Length is 0 or > MaxHtml) return false;
+        var rest = SafeForm().Replace(html, "").Replace("</form>", "", StringComparison.OrdinalIgnoreCase);
+        return !Unsafe().IsMatch(rest);
+    }
+
+    [GeneratedRegex("<form method=\"get\" action=\"/(?!/)[^\"\\s<>\\\\]*\">", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
+    private static partial Regex SafeForm();
+
+    [GeneratedRegex(@"<\s*(script|style|iframe|frame|object|embed|link|meta|base|form|svg|math|template|noscript)\b|<!--|\bon[a-z]+\s*=|(java|vb)script\s*:|data\s*:\s*text/html",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
+    private static partial Regex Unsafe();
 
     private static string Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 

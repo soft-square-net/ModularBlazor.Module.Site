@@ -11,7 +11,8 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.ModulePages;
 /// </summary>
 public static class ModulePageHtml
 {
-    public const string Csp = DefaultTemplate.PageCsp;
+    /// <summary>As the default page, plus the site's own and https images (a listing's photos) and a form to the site (a search).</summary>
+    public const string Csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
     private const string Css =
         "body{margin:0;font:1rem/1.6 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;color:#1b1b1b;background:#fff}" +
