@@ -174,4 +174,41 @@ public sealed class TournamentPagesTests
         System.Text.Json.Nodes.JsonNode.Parse(json)![0]!["url"]!.GetValue<string>().ShouldBe("/en/tournaments/1"); // no site address: a path
         System.Text.Json.Nodes.JsonNode.Parse(json)![0]!.AsObject().ContainsKey("sport").ShouldBeFalse();
     }
+
+    [Fact]
+    public void Each_scheduled_match_is_a_sports_event_of_its_own_with_its_teams_and_the_tournament_as_super_event()
+    {
+        var view = TournamentView.Parse("""
+            {"id":1,"name":"الدوري","sport":"football","sections":{},"matches":[
+              {"id":11,"home":"الأهلي","away":"الزمالك","kickoffAt":"2027-03-05T18:30:00+00:00","homeScore":2,"awayScore":1},
+              {"id":12,"home":"","away":"x","kickoffAt":"2027-03-06T18:30:00Z"},
+              {"id":13,"home":"a","away":"b"}]}
+            """);
+
+        var graph = System.Text.Json.Nodes.JsonNode.Parse(TournamentPages.JsonLd("ar", view, "/ar/tournaments/1", "https://news.example"))!.AsArray();
+
+        graph.Count.ShouldBe(3); // the tournament, its trail and the one complete match
+        var match = graph[2]!;
+        match["@type"]!.GetValue<string>().ShouldBe("SportsEvent");
+        match["name"]!.GetValue<string>().ShouldBe("الأهلي – الزمالك");
+        match["startDate"]!.GetValue<string>().ShouldBe("2027-03-05T18:30:00Z");
+        match["homeTeam"]!["@type"]!.GetValue<string>().ShouldBe("SportsTeam");
+        match["awayTeam"]!["name"]!.GetValue<string>().ShouldBe("الزمالك");
+        match["sport"]!.GetValue<string>().ShouldBe("Soccer");
+        match["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1#match-11");
+        match["superEvent"]!["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1");
+    }
+
+    [Fact]
+    public void A_tournament_without_matches_data_has_only_the_tournament_and_its_trail_and_a_match_name_cannot_end_the_block()
+    {
+        TournamentPages.JsonLd("en", new TournamentView(1, "x", null, null, new Dictionary<string, string>()), "/en/tournaments/1", null)
+            .ShouldBe(TournamentPages.JsonLd("en", new TournamentView(1, "x", null, null, new Dictionary<string, string>(), null, []), "/en/tournaments/1", null));
+
+        var view = TournamentView.Parse("""{"id":1,"name":"x","matches":[{"id":1,"home":"</script><b>","away":"y","kickoffAt":"2027-01-01T00:00:00Z"}]}""");
+        var json = TournamentPages.JsonLd("en", view, "/en/tournaments/1", null);
+
+        json.ShouldNotContain("<");
+        System.Text.Json.Nodes.JsonNode.Parse(json)!.AsArray().Count.ShouldBe(3);
+    }
 }

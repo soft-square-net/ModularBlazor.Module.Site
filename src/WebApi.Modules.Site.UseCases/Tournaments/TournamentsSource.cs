@@ -20,8 +20,12 @@ public sealed record TournamentListItem(int Id, string Name, string Sport, DateO
 
 public sealed record TournamentList(IReadOnlyList<TournamentListItem> Items, int Page, int PageSize, int Total);
 
+/// <summary>A scheduled match of a tournament, as data: both teams (named in the page's language), the kickoff, the score once it is finished.</summary>
+public sealed record TournamentMatchView(int Id, string Home, string Away, DateTimeOffset? KickoffAt, int? HomeScore, int? AwayScore);
+
 /// <summary>A published tournament: its name and the module's finished HTML fragments by name (already checked as safe).</summary>
-public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections, string? Sport = null)
+public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections, string? Sport = null,
+    IReadOnlyList<TournamentMatchView>? Matches = null)
 {
     /// <summary>The order the sections are shown in.</summary>
     public static readonly string[] Order = ["standings", "bracket", "fixtures", "teams"];
@@ -34,8 +38,24 @@ public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, Dat
         if (root["sections"] is JsonObject given)
             foreach (var (name, html) in given)
                 if (html is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 && WidgetsPage.IsSafe(s)) sections[name] = s;
-        return new TournamentView(Int(root, "id"), Str(root, "name"), Date(root, "startsOn"), Date(root, "endsOn"), sections, Str(root, "sport") is { Length: > 0 } sport ? sport : null);
+        return new TournamentView(Int(root, "id"), Str(root, "name"), Date(root, "startsOn"), Date(root, "endsOn"), sections, Str(root, "sport") is { Length: > 0 } sport ? sport : null, ReadMatches(root));
     }
+
+    /// <summary>The most scheduled matches kept per page (structured data for more would be a page of its own).</summary>
+    public const int MaxMatches = 200;
+
+    private static IReadOnlyList<TournamentMatchView> ReadMatches(JsonObject root) =>
+        root["matches"] is JsonArray list
+            ? [.. list.OfType<JsonObject>()
+                .Select(o => new TournamentMatchView(Int(o, "id"), Str(o, "home"), Str(o, "away"), Instant(o, "kickoffAt"), Score(o, "homeScore"), Score(o, "awayScore")))
+                .Where(m => m.Home.Length > 0 && m.Away.Length > 0 && m.KickoffAt is not null).Take(MaxMatches)]
+            : [];
+
+    private static DateTimeOffset? Instant(JsonObject o, string key) =>
+        o[key] is JsonValue v && v.TryGetValue<string>(out var s)
+        && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+
+    private static int? Score(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
 
     internal static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
     internal static string Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";

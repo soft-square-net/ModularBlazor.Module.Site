@@ -83,7 +83,8 @@ public static class TournamentPages
     /// <summary>
     /// The tournament as a schema.org <c>SportsEvent</c> (name, sport, dates, language, address) and its <c>BreadcrumbList</c>, as the
     /// text of a JSON-LD block. System.Text.Json escapes <c>&lt;</c>, <c>&gt;</c> and <c>&amp;</c>, so no value can end the block.
-    /// Addresses are absolute only when the site's address is known. A match has no date yet, so there is no event per match.
+    /// Each scheduled match is a <c>SportsEvent</c> of its own (<c>superEvent</c> is the tournament, its teams are <c>SportsTeam</c>s, its
+    /// <c>startDate</c> the kickoff in UTC); a match without a kickoff has none. Addresses are absolute only when the site's address is known.
     /// </summary>
     public static string JsonLd(string culture, TournamentView view, string canonical, string? baseUrl)
     {
@@ -102,7 +103,23 @@ public static class TournamentPages
             ["itemListElement"] = new System.Text.Json.Nodes.JsonArray(
                 Crumb(1, Text(culture, "البطولات", "Tournaments"), Abs(list)), Crumb(2, view.Name, Abs(canonical))),
         };
-        return new System.Text.Json.Nodes.JsonArray(tournament, crumbs).ToJsonString();
+        var graph = new System.Text.Json.Nodes.JsonArray(tournament, crumbs);
+        foreach (var match in view.Matches ?? [])
+        {
+            if (match.KickoffAt is not { } kickoff) continue;
+            var node = new System.Text.Json.Nodes.JsonObject
+            {
+                ["@context"] = "https://schema.org", ["@type"] = "SportsEvent", ["name"] = $"{match.Home} – {match.Away}", ["inLanguage"] = culture,
+                ["url"] = Abs($"{canonical}#match-{match.Id}"), ["startDate"] = kickoff.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                ["eventStatus"] = "https://schema.org/EventScheduled",
+                ["homeTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Home },
+                ["awayTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Away },
+                ["superEvent"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsEvent", ["name"] = view.Name, ["url"] = Abs(canonical) },
+            };
+            if (SchemaSport(view.Sport) is { } matchSport) node["sport"] = matchSport;
+            graph.Add(node);
+        }
+        return graph.ToJsonString();
     }
 
     private static System.Text.Json.Nodes.JsonObject Crumb(int position, string name, string url) =>
