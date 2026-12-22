@@ -750,6 +750,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         html = JsonLdPage.Apply(html, new PostJsonLd(written, shown.Count == 3 ? shown[1].Name : null, post.PublishedAt, publisher, language, ownArticle));
         // AMP pages allow no inline style: no visible trail or ribbon there.
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
+        // A match report shows its match and a link to the tournament (fail open: the page is as it was without the module).
+        if (!amp && await MatchCardAsync(post, language, ct) is { Length: > 0 } matchCard) html = PageInjection.AtBodyStart(html, matchCard);
         if (!settings.Indexable)
         {
             html = PageInjection.InHead(html, PageInjection.NoIndexMeta);
@@ -794,6 +796,27 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         }
         else if (marked) html = AdsMarkers.Strip(html); // no ads for this page: no marker stays for crawlers
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Page, ContentSecurityPolicy: csp, VariesByView: perView);
+    }
+
+    /// <summary>
+    /// The card of the match a post reports, when Tournament pages are on and the post is at an address under the report prefix;
+    /// empty otherwise, when the Tournament module does not know the post, and when it cannot answer.
+    /// </summary>
+    private async Task<string> MatchCardAsync(SitePost post, string language, CancellationToken ct)
+    {
+        if (tournaments is null || options.CurrentValue.Tournaments is not { Enabled: true, ReportPrefix.Length: > 0 } o
+            || !string.Equals(post.UrlPrefix, o.ReportPrefix, StringComparison.Ordinal)) return "";
+        try
+        {
+            if (await tournaments.GetReportMatchAsync(post.PublicId, language, ct) is not { } match) return "";
+            return PageInjection.MatchCard(match.Home, match.Away, match.HomeScore, match.AwayScore, match.TournamentName,
+                SiteAddress.Encode($"/{language}/{o.Prefix}/{match.TournamentId}"));
+        }
+        catch (Sources.SiteSourceException e)
+        {
+            log.LogWarning(e, "The match of report {PublicId} could not be read; the page is shown without it.", post.PublicId);
+            return "";
+        }
     }
 
     /// <summary>The post in each of its languages, then <c>x-default</c> (its own language's), when it has more than one.</summary>

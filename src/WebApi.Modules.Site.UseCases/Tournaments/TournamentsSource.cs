@@ -14,6 +14,24 @@ public interface ITournamentsSource
     Task<TournamentList?> ListAsync(string language, int page, CancellationToken ct);
     Task<TournamentView?> GetAsync(int id, string language, bool arabicDigits, CancellationToken ct);
     Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct);
+
+    /// <summary>The match a post is the report of (the post's public id), or null when no published tournament's match links it.</summary>
+    Task<TournamentReportMatch?> GetReportMatchAsync(string reportPublicId, string language, CancellationToken ct);
+}
+
+/// <summary>The match a report post is about: its tournament, both teams (named in the page's language) and the score once it is finished.</summary>
+public sealed record TournamentReportMatch(int TournamentId, string TournamentName, string Home, string Away, int? HomeScore, int? AwayScore)
+{
+    /// <summary>The module's JSON <c>{ tournamentId, tournamentName, home, away, homeScore, awayScore }</c>; null when it names no tournament or team.</summary>
+    public static TournamentReportMatch? Parse(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The report match answer is not a JSON object.");
+        var match = new TournamentReportMatch(TournamentView.Int(root, "tournamentId"), TournamentView.Str(root, "tournamentName"),
+            TournamentView.Str(root, "home"), TournamentView.Str(root, "away"),
+            root["homeScore"] is JsonValue h && h.TryGetValue<int>(out var hs) ? hs : null,
+            root["awayScore"] is JsonValue a && a.TryGetValue<int>(out var aws) ? aws : null);
+        return match.TournamentId > 0 && match.TournamentName.Length > 0 && match.Home.Length > 0 && match.Away.Length > 0 ? match : null;
+    }
 }
 
 public sealed record TournamentListItem(int Id, string Name, string Sport, DateOnly? StartsOn, DateOnly? EndsOn, int TeamCount);
@@ -96,6 +114,12 @@ public sealed class TournamentsOptions
 
     /// <summary>The address folder after the language: <c>/ar/tournaments</c>.</summary>
     public string Prefix { get; set; } = "tournaments";
+
+    /// <summary>
+    /// The URL prefix of the match report post kind (<c>post.match-report</c>): a post at an address under it shows the match
+    /// it reports, with a link to its tournament. Empty: no match card on any post.
+    /// </summary>
+    public string ReportPrefix { get; set; } = "match-reports";
 
     /// <summary>Show Arabic-Indic digits (٠١٢) on Arabic pages.</summary>
     public bool ArabicDigits { get; set; }

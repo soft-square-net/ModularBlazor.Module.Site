@@ -157,6 +157,18 @@ public static partial class PageInjection
         return html.Append("</ol></nav>").ToString();
     }
 
+    /// <summary>
+    /// The card of the match a report is about: the teams with the score, and the tournament as a link to its page
+    /// (<paramref name="tournamentUrl"/>, a path of this site). Inline style, so it looks the same on any design; every value encoded.
+    /// </summary>
+    public static string MatchCard(string home, string away, int? homeScore, int? awayScore, string tournamentName, string tournamentUrl)
+    {
+        var score = homeScore is int h && awayScore is int a ? $"{h}–{a}" : "–";
+        return "<aside class=\"site-match\" style=\"font:1rem/1.6 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;max-width:64rem;margin-inline:auto;padding:.5rem 1rem\">" +
+            "<p style=\"margin:0;font-weight:600\"><bdi>" + Encode(home) + "</bdi> <span dir=\"ltr\">" + score + "</span> <bdi>" + Encode(away) + "</bdi></p>" +
+            "<p style=\"margin:0\"><a href=\"" + Encode(tournamentUrl) + "\"><bdi>" + Encode(tournamentName) + "</bdi></a></p></aside>";
+    }
+
     /// <summary>The ribbon of a site search engines may not index.</summary>
     public static string Ribbon(SiteText text) =>
         "<div class=\"site-staging\" role=\"note\" style=\"position:sticky;top:0;z-index:2147483647;background:#b45309;color:#fff;" +
