@@ -9,6 +9,7 @@ using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 using soft.square.net.WebApi.Modules.Site.UseCases.Templates;
+using soft.square.net.WebApi.Modules.Site.UseCases.Tournaments;
 using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
@@ -90,7 +91,7 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
     IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null,
-    SiteTemplates? templates = null)
+    SiteTemplates? templates = null, ITournamentsSource? tournaments = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -158,6 +159,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (CrawlPath(segments, settings) is { } file) return await FileAsync(request, lang, settings, file, ct);
 
         if (segments[0] == SiteAddress.Amp && segments.Length > 1) return await AmpAsync(request, lang, settings, urls, segments[1..], ct);
+
+        if (options.CurrentValue.Tournaments is { Enabled: true } tournamentOptions && tournaments is not null
+            && settings.LanguageOf(segments[0]) is { } tournamentLanguage && segments.Length > 1 && segments[1] == tournamentOptions.Prefix)
+            return await TournamentAsync(request, lang, settings, tournamentOptions, tournamentLanguage, segments, trailing, ct);
 
         if (settings.LanguageOf(segments[0]) is { } language && ListOf(segments, settings) is { } list)
         {
@@ -921,6 +926,50 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var html = AudiencePages.Render(page, language, request.SiteName ?? request.Host ?? "", home, nonce, o, wording, token);
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: AudiencePages.Csp(nonce),
             VariesByLanguage: true, NoIndex: true);
+    }
+
+    /// <summary><c>/{lang}/tournaments</c>, <c>/{lang}/tournaments/{id}</c> and <c>/{lang}/tournaments/{id}/teams/{teamId}</c>, from the Tournament module.</summary>
+    private async Task<SiteResponse> TournamentAsync(SiteRequest request, string? lang, SiteSettings settings, TournamentsOptions o, string language,
+        string[] segments, bool trailing, CancellationToken ct)
+    {
+        var rest = segments[2..];
+        var home = SiteUrls.Home(language);
+        var list = SiteAddress.Encode($"/{language}/{o.Prefix}");
+        var digits = o.ArabicDigits && TournamentPages.IsArabic(language);
+        // The language in its own letters and no trailing slash: /EN/tournaments/ → /en/tournaments.
+        if (segments[0] != language || trailing)
+            return Redirect(SiteAddress.Encode("/" + string.Join('/', new[] { language }.Concat(segments[1..]))) + PageQuery(request.Page));
+        SiteResponse Page(string html) => new(200, SiteResponse.Html, html, SiteCaching.Revalidate, ContentSecurityPolicy: TournamentPages.Csp, VariesByLanguage: true);
+
+        switch (rest)
+        {
+            case []:
+            {
+                var page = int.TryParse(request.Page, out var p) && p is >= 1 and <= MaxPage ? p : 1;
+                var answer = await tournaments!.ListAsync(language, page, ct);
+                if (answer is null || (answer.Items.Count == 0 && page > 1)) return NotFound(request, lang);
+                var next = page * answer.PageSize < answer.Total ? $"{list}?page={page + 1}" : null;
+                var previous = page > 1 ? (page == 2 ? list : $"{list}?page={page - 1}") : null;
+                return Page(TournamentPages.List(language, answer, home, list, next, previous));
+            }
+            case [var id] when int.TryParse(id, out var tournamentId) && tournamentId > 0:
+            {
+                var view = await tournaments!.GetAsync(tournamentId, language, digits, ct);
+                if (view is null) return NotFound(request, lang);
+                var canonical = $"{list}/{tournamentId}";
+                return Page(TournamentPages.Tournament(language, view, home, list, canonical, team => $"{canonical}/teams/{team}"));
+            }
+            case [var id, "teams", var teamSegment] when int.TryParse(id, out var tournamentId) && int.TryParse(teamSegment, out var teamId) && tournamentId > 0 && teamId > 0:
+            {
+                var team = await tournaments!.GetTeamAsync(tournamentId, teamId, language, digits, ct);
+                var view = team is null ? null : await tournaments.GetAsync(tournamentId, language, digits, ct);
+                if (team is null || view is null) return NotFound(request, lang);
+                var tournamentHref = $"{list}/{tournamentId}";
+                return Page(TournamentPages.Team(language, team, view.Name, home, list, tournamentHref, $"{tournamentHref}/teams/{teamId}"));
+            }
+            default:
+                return NotFound(request, lang);
+        }
     }
 
     private SiteResponse NotFound(SiteRequest request, string? lang)

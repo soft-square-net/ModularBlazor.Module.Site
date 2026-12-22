@@ -4,6 +4,7 @@ using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Site.Infrastructure.Http;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
+using soft.square.net.WebApi.Modules.Site.UseCases.Tournaments;
 using soft.square.net.WebApi.Modules.Site.UseCases.Widgets;
 using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
 using soft.square.net.WebApi.Modules.Site.UseCases.Caching;
@@ -47,6 +48,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<SiteAds>();
         // The Widgets module's public answers (the boxes of a page's areas), behind the cache and failing open (SiteWidgets).
         services.AddScoped<IWidgetsSource, WidgetsSiteSource>();
+        // The Tournament module's public pages (Site:Tournaments:Enabled).
+        services.AddScoped<ITournamentsSource, TournamentsSiteSource>();
         services.AddSingleton<WidgetsMemory>();
         services.AddScoped<SiteWidgets>();
         // SiteTemplates' public answers (how the home, section and tag pages are laid out), cached, failing open.
