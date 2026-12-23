@@ -258,10 +258,11 @@ A tenant with the **Tournament module** (`ModularBlazor.Module.Tournament`) can 
 | `/{lang}/tournaments[?page=]` | the published tournaments, 20 a page |
 | `/{lang}/tournaments/{id}` | one tournament: table(s), knockout bracket, fixtures and teams |
 | `/{lang}/tournaments/{id}/teams/{teamId}` | a team's place and matches |
+| `/{lang}/tournaments/{id}/matches/{number}` | one match: teams, score, kickoff, goals and cards, with its own `SportsEvent` data; the score of each match on the tournament page links here |
 
-Site reads the module's anonymous `GET /api/tournament/public/tournaments[/{id}[/teams/{teamId}]]?lang=&digits=` (tenant in `X-Tenant`)
+Site reads the module's anonymous `GET /api/tournament/public/tournaments[/{id}[/teams/{teamId}|/matches/{number}]]?lang=&digits=` (tenant in `X-Tenant`)
 and wraps its finished HTML in a page: right to left for Arabic (logical CSS only, so tables and the bracket mirror), no script, the
-page's own CSP. A fragment that could run script is dropped, as with widgets. Team names in the fragments become links to the team page.
+page's own CSP. A fragment that could run script is dropped, as with widgets. Team names in the fragments become links to the team page, and the score of a match whose two teams are known links to its match page (a bye or a match still waiting for its teams has none).
 **Match reports.** A post at an address under `Site:Tournaments:ReportPrefix` (default `match-reports`, the URL prefix of the
 `post.match-report` kind; empty switches it off) shows a small card at the top of its page: the two teams with the score and the
 tournament as a link to its page. The site asks the Tournament module for the match that links the post (one extra request on

@@ -26,6 +26,9 @@ public sealed class TournamentsSiteSource(SiteHttpClient http, ITenantContext te
     public async Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct) =>
         await GetAsync($"api/tournament/public/tournaments/{id}/teams/{teamId}?lang={Uri.EscapeDataString(language)}{Digits(arabicDigits)}", TournamentTeamView.Parse, ct);
 
+    public async Task<TournamentMatchPage?> GetMatchAsync(int id, int number, string language, bool arabicDigits, CancellationToken ct) =>
+        await GetAsync($"api/tournament/public/tournaments/{id}/matches/{number}?lang={Uri.EscapeDataString(language)}{Digits(arabicDigits)}", TournamentMatchPage.Parse, ct);
+
     public async Task<TournamentReportMatch?> GetReportMatchAsync(string reportPublicId, string language, CancellationToken ct) =>
         await GetAsync($"api/tournament/public/reports/{Uri.EscapeDataString(reportPublicId)}/match?lang={Uri.EscapeDataString(language)}", TournamentReportMatch.Parse, ct);
 
