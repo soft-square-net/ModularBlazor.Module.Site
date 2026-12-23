@@ -15,6 +15,9 @@ public interface ITournamentsSource
     Task<TournamentView?> GetAsync(int id, string language, bool arabicDigits, CancellationToken ct);
     Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct);
 
+    /// <summary>One match of a published tournament, by its number; null when there is no such page (a draft, an unknown number, a bye, teams not known yet).</summary>
+    Task<TournamentMatchPage?> GetMatchAsync(int id, int number, string language, bool arabicDigits, CancellationToken ct);
+
     /// <summary>The match a post is the report of (the post's public id), or null when no published tournament's match links it.</summary>
     Task<TournamentReportMatch?> GetReportMatchAsync(string reportPublicId, string language, CancellationToken ct);
 }
@@ -39,7 +42,7 @@ public sealed record TournamentListItem(int Id, string Name, string Sport, DateO
 public sealed record TournamentList(IReadOnlyList<TournamentListItem> Items, int Page, int PageSize, int Total);
 
 /// <summary>A scheduled match of a tournament, as data: both teams (named in the page's language), the kickoff, the score once it is finished.</summary>
-public sealed record TournamentMatchView(int Id, string Home, string Away, DateTimeOffset? KickoffAt, int? HomeScore, int? AwayScore);
+public sealed record TournamentMatchView(int Id, string Home, string Away, DateTimeOffset? KickoffAt, int? HomeScore, int? AwayScore, int Number = 0);
 
 /// <summary>A published tournament: its name and the module's finished HTML fragments by name (already checked as safe).</summary>
 public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, DateOnly? EndsOn, IReadOnlyDictionary<string, string> Sections, string? Sport = null,
@@ -65,15 +68,15 @@ public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, Dat
     private static IReadOnlyList<TournamentMatchView> ReadMatches(JsonObject root) =>
         root["matches"] is JsonArray list
             ? [.. list.OfType<JsonObject>()
-                .Select(o => new TournamentMatchView(Int(o, "id"), Str(o, "home"), Str(o, "away"), Instant(o, "kickoffAt"), Score(o, "homeScore"), Score(o, "awayScore")))
+                .Select(o => new TournamentMatchView(Int(o, "id"), Str(o, "home"), Str(o, "away"), Instant(o, "kickoffAt"), Score(o, "homeScore"), Score(o, "awayScore"), Int(o, "number")))
                 .Where(m => m.Home.Length > 0 && m.Away.Length > 0 && m.KickoffAt is not null).Take(MaxMatches)]
             : [];
 
-    private static DateTimeOffset? Instant(JsonObject o, string key) =>
+    internal static DateTimeOffset? Instant(JsonObject o, string key) =>
         o[key] is JsonValue v && v.TryGetValue<string>(out var s)
         && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
 
-    private static int? Score(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+    internal static int? Score(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
 
     internal static int Int(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
     internal static string Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
@@ -89,6 +92,20 @@ public sealed record TournamentTeamView(int TournamentId, int TeamId, string Nam
         var html = TournamentView.Str(root, "html");
         return new TournamentTeamView(TournamentView.Int(root, "tournamentId"), TournamentView.Int(root, "teamId"), TournamentView.Str(root, "name"),
             WidgetsPage.IsSafe(html) ? html : "");
+    }
+}
+
+/// <summary>One match's own page: both teams (in the page's language), the score once played, the kickoff, and the module's finished HTML (the match line, its goals and cards).</summary>
+public sealed record TournamentMatchPage(int TournamentId, string TournamentName, int Number, string Home, string Away, int? HomeScore, int? AwayScore, DateTimeOffset? KickoffAt, string Html)
+{
+    public static TournamentMatchPage? Parse(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The match answer is not a JSON object.");
+        var html = TournamentView.Str(root, "html");
+        var page = new TournamentMatchPage(TournamentView.Int(root, "tournamentId"), TournamentView.Str(root, "tournamentName"), TournamentView.Int(root, "number"),
+            TournamentView.Str(root, "home"), TournamentView.Str(root, "away"), TournamentView.Score(root, "homeScore"), TournamentView.Score(root, "awayScore"),
+            TournamentView.Instant(root, "kickoffAt"), WidgetsPage.IsSafe(html) ? html : "");
+        return page.TournamentId > 0 && page.Number > 0 && page.TournamentName.Length > 0 && page.Home.Length > 0 && page.Away.Length > 0 && page.Html.Length > 0 ? page : null;
     }
 }
 

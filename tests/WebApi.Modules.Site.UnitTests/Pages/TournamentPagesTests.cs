@@ -38,6 +38,16 @@ public sealed class TournamentPagesTests
             return Task.FromResult<TournamentReportMatch?>(reportPublicId == "rep1" ? new TournamentReportMatch(1, "دوري <الصيف>", "الأهلي", "الزمالك", 2, 1) : null);
         }
 
+        public Task<TournamentMatchPage?> GetMatchAsync(int id, int number, string language, bool arabicDigits, CancellationToken ct)
+        {
+            Asked.Add($"match {id} {number} {language} {arabicDigits}");
+            if (Failing) throw new SiteSourceException("The Tournament module answered 500.");
+            return Task.FromResult<TournamentMatchPage?>(id == 1 && number == 3
+                ? new TournamentMatchPage(1, "دوري الصيف", 3, "الأهلي", "الزمالك", 2, 1, new DateTimeOffset(2027, 3, 5, 18, 30, 0, TimeSpan.Zero),
+                    "<section class=\"tournament-match-page\" data-match=\"3\"><ol class=\"tournament-events\"><li class=\"match-event\"><bdi>10'</bdi> هدف <bdi>علي</bdi></li></ol></section>")
+                : null);
+        }
+
         public Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct) =>
             Task.FromResult<TournamentTeamView?>(id == 1 && teamId == 7 ? new TournamentTeamView(1, 7, "الأهلي", "<section class=\"tournament-team\"><h2><bdi>الأهلي</bdi></h2></section>") : null);
     }
@@ -92,12 +102,73 @@ public sealed class TournamentPagesTests
         page.Body.ShouldContain("tournament-team");
     }
 
+    [Fact]
+    public async Task A_match_page_names_the_teams_links_the_tournament_and_describes_the_match_as_a_sports_event()
+    {
+        var page = await Get("ar/tournaments/1/matches/3");
+
+        page.Status.ShouldBe(200);
+        page.ContentSecurityPolicy.ShouldBe(TournamentPages.Csp);
+        page.Body.ShouldContain("<title>الأهلي – الزمالك &#183; دوري الصيف</title>");
+        page.Body.ShouldContain("<a href=\"/ar/tournaments/1\">دوري الصيف</a>");
+        page.Body.ShouldContain("tournament-events");
+        page.Body.ShouldContain("<link rel=\"canonical\" href=\"/ar/tournaments/1/matches/3\">");
+        var graph = System.Text.Json.Nodes.JsonNode.Parse(System.Text.RegularExpressions.Regex.Match(page.Body, "<script type=\"application/ld\\+json\">(.*?)</script>").Groups[1].Value)!.AsArray();
+        graph[0]!["@type"]!.GetValue<string>().ShouldBe("SportsEvent");
+        graph[0]!["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1/matches/3");
+        graph[0]!["startDate"]!.GetValue<string>().ShouldBe("2027-03-05T18:30:00Z");
+        graph[0]!["sport"]!.GetValue<string>().ShouldBe("Soccer");
+        graph[0]!["superEvent"]!["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1");
+        graph[1]!["itemListElement"]!.AsArray().Count.ShouldBe(3); // tournaments, the tournament, the match
+    }
+
+    [Fact]
+    public async Task A_failing_module_is_a_503_on_a_match_page_too()
+    {
+        _tournaments.Failing = true;
+        (await Get("ar/tournaments/1/matches/3")).Status.ShouldBe(503);
+    }
+
+    [Fact]
+    public void The_score_of_a_match_with_both_teams_links_to_its_page_and_a_bye_or_an_open_match_stays_plain()
+    {
+        const string fragment =
+            "<ol class=\"tournament-round\">" +
+            "<li class=\"tournament-match\" id=\"match-3\" data-match=\"3\"><span class=\"match-home\"><bdi>الأهلي</bdi></span> <span class=\"match-score\"><bdi>2 - 1</bdi></span> <span class=\"match-away\"><bdi>الزمالك</bdi></span></li>" +
+            "<li class=\"tournament-match\" id=\"match-4\" data-match=\"4\"><span class=\"match-home\"><bdi>الأهلي</bdi></span> <span class=\"match-vs\">ضد</span> <span class=\"match-away\"><bdi>الزمالك</bdi></span></li>" +
+            "<li class=\"tournament-match\" id=\"match-5\" data-match=\"5\"><span class=\"match-home\"><bdi>الأهلي</bdi></span> <span class=\"match-bye\">يتأهل مباشرة</span></li>" +
+            "<li class=\"tournament-match\" id=\"match-6\" data-match=\"6\"><span class=\"match-home\">الفائز من المواجهة 1</span> <span class=\"match-vs\">ضد</span> <span class=\"match-away\">الفائز من المواجهة 2</span></li>" +
+            "</ol>";
+
+        var linked = TournamentPages.LinkMatches(fragment, n => $"/ar/tournaments/1/matches/{n}");
+
+        linked.ShouldContain("<a class=\"match-link\" href=\"/ar/tournaments/1/matches/3\"><span class=\"match-score\"><bdi>2 - 1</bdi></span></a>");
+        linked.ShouldContain("<a class=\"match-link\" href=\"/ar/tournaments/1/matches/4\"><span class=\"match-vs\">ضد</span></a>");
+        linked.ShouldNotContain("matches/5");
+        linked.ShouldNotContain("matches/6");
+        TournamentPages.LinkMatches(fragment, null).ShouldBe(fragment);
+    }
+
+    [Fact]
+    public void The_match_answer_is_read_and_one_without_teams_a_number_or_html_is_not()
+    {
+        var page = TournamentMatchPage.Parse("""{"tournamentId":1,"tournamentName":"الدوري","number":3,"home":"الأهلي","away":"الزمالك","homeScore":2,"awayScore":1,"kickoffAt":"2027-03-05T18:30:00+00:00","html":"<section>x</section>"}""")!;
+        (page.Number, page.HomeScore, page.AwayScore).ShouldBe((3, 2, 1));
+        page.KickoffAt.ShouldNotBeNull();
+        TournamentMatchPage.Parse("""{"tournamentId":1,"tournamentName":"الدوري","number":3,"home":"","away":"الزمالك","html":"<p>x</p>"}""").ShouldBeNull();
+        TournamentMatchPage.Parse("""{"tournamentId":1,"tournamentName":"الدوري","number":0,"home":"a","away":"b","html":"<p>x</p>"}""").ShouldBeNull();
+        TournamentMatchPage.Parse("""{"tournamentId":1,"tournamentName":"الدوري","number":3,"home":"a","away":"b","html":"<script>x</script>"}""").ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("ar/tournaments/2")]          // not published or unknown
     [InlineData("ar/tournaments/abc")]
     [InlineData("ar/tournaments/1/teams/99")] // not in the tournament
     [InlineData("ar/tournaments/1/other")]
     [InlineData("ar/tournaments/1/teams")]
+    [InlineData("ar/tournaments/1/matches/99")] // no such match page
+    [InlineData("ar/tournaments/1/matches/0")]
+    [InlineData("ar/tournaments/1/matches/x")]
     public async Task What_the_module_does_not_have_is_a_404(string path) => (await Get(path)).Status.ShouldBe(404);
 
     [Fact]
@@ -187,7 +258,7 @@ public sealed class TournamentPagesTests
     {
         var view = TournamentView.Parse("""
             {"id":1,"name":"الدوري","sport":"football","sections":{},"matches":[
-              {"id":11,"home":"الأهلي","away":"الزمالك","kickoffAt":"2027-03-05T18:30:00+00:00","homeScore":2,"awayScore":1},
+              {"id":11,"number":3,"home":"الأهلي","away":"الزمالك","kickoffAt":"2027-03-05T18:30:00+00:00","homeScore":2,"awayScore":1},
               {"id":12,"home":"","away":"x","kickoffAt":"2027-03-06T18:30:00Z"},
               {"id":13,"home":"a","away":"b"}]}
             """);
@@ -202,7 +273,7 @@ public sealed class TournamentPagesTests
         match["homeTeam"]!["@type"]!.GetValue<string>().ShouldBe("SportsTeam");
         match["awayTeam"]!["name"]!.GetValue<string>().ShouldBe("الزمالك");
         match["sport"]!.GetValue<string>().ShouldBe("Soccer");
-        match["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1#match-11");
+        match["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1/matches/3"); // its own page; without a number it would be the anchor by id
         match["superEvent"]!["url"]!.GetValue<string>().ShouldBe("https://news.example/ar/tournaments/1");
     }
 

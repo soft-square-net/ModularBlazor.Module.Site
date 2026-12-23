@@ -955,7 +955,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             VariesByLanguage: true, NoIndex: true);
     }
 
-    /// <summary><c>/{lang}/tournaments</c>, <c>/{lang}/tournaments/{id}</c> and <c>/{lang}/tournaments/{id}/teams/{teamId}</c>, from the Tournament module.</summary>
+    /// <summary><c>/{lang}/tournaments</c>, <c>/{lang}/tournaments/{id}</c> and <c>/{lang}/tournaments/{id}/teams/{teamId}</c> and <c>/{lang}/tournaments/{id}/matches/{number}</c>, from the Tournament module.</summary>
     private async Task<SiteResponse> TournamentAsync(SiteRequest request, string? lang, SiteSettings settings, TournamentsOptions o, string language,
         string[] segments, bool trailing, CancellationToken ct)
     {
@@ -984,7 +984,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var view = await tournaments!.GetAsync(tournamentId, language, digits, ct);
                 if (view is null) return NotFound(request, lang);
                 var canonical = $"{list}/{tournamentId}";
-                return Page(TournamentPages.Tournament(language, view, home, list, canonical, team => $"{canonical}/teams/{team}", request.BaseUrl));
+                return Page(TournamentPages.Tournament(language, view, home, list, canonical, team => $"{canonical}/teams/{team}", request.BaseUrl, number => $"{canonical}/matches/{number}"));
             }
             case [var id, "teams", var teamSegment] when int.TryParse(id, out var tournamentId) && int.TryParse(teamSegment, out var teamId) && tournamentId > 0 && teamId > 0:
             {
@@ -993,6 +993,14 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 if (team is null || view is null) return NotFound(request, lang);
                 var tournamentHref = $"{list}/{tournamentId}";
                 return Page(TournamentPages.Team(language, team, view.Name, home, list, tournamentHref, $"{tournamentHref}/teams/{teamId}"));
+            }
+            case [var id, "matches", var numberSegment] when int.TryParse(id, out var tournamentId) && int.TryParse(numberSegment, out var number) && tournamentId > 0 && number > 0:
+            {
+                var match = await tournaments!.GetMatchAsync(tournamentId, number, language, digits, ct);
+                if (match is null) return NotFound(request, lang);
+                var tournamentHref = $"{list}/{tournamentId}";
+                var sport = (await tournaments.GetAsync(tournamentId, language, digits, ct))?.Sport;
+                return Page(TournamentPages.Match(language, match, home, list, tournamentHref, $"{tournamentHref}/matches/{number}", request.BaseUrl, sport));
             }
             default:
                 return NotFound(request, lang);

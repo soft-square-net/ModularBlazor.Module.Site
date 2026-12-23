@@ -63,13 +63,15 @@ public static class TournamentPages
     }
 
     /// <param name="teamHref">Builds a team's address (encoded) from its id; the module's <c>data-team</c> attributes mark where.</param>
-    public static string Tournament(string culture, TournamentView view, string homeHref, string listHref, string canonical, Func<int, string> teamHref, string? baseUrl = null)
+    /// <param name="matchHref">Builds a match page's address (encoded) from its number; the score (or "vs") of each match with both teams known links to it. Null: no links.</param>
+    public static string Tournament(string culture, TournamentView view, string homeHref, string listHref, string canonical, Func<int, string> teamHref, string? baseUrl = null,
+        Func<int, string>? matchHref = null)
     {
         var html = Open(culture, view.Name, homeHref, listHref, canonical, JsonLd(culture, view, canonical, baseUrl)).Append("<h1>").Append(E(view.Name)).Append("</h1>");
         var dates = string.Join(" – ", new[] { view.StartsOn, view.EndsOn }.Where(d => d is not null).Select(d => d!.Value.ToString("yyyy-MM-dd")));
         if (dates.Length > 0) html.Append("<p class=\"meta\">").Append(E(dates)).Append("</p>");
         foreach (var name in TournamentView.Order)
-            if (view.Sections.TryGetValue(name, out var fragment)) html.Append(LinkTeams(fragment, teamHref));
+            if (view.Sections.TryGetValue(name, out var fragment)) html.Append(LinkMatches(LinkTeams(fragment, teamHref), matchHref));
         return Close(html);
     }
 
@@ -79,6 +81,47 @@ public static class TournamentPages
             .Append("<p class=\"meta\"><a href=\"").Append(E(tournamentHref)).Append("\">").Append(E(tournamentName)).Append("</a></p>").Append(team.Html);
         return Close(html);
     }
+
+    /// <summary>
+    /// One match's own page: both teams and the score in the title, a link up to the tournament, the module's match HTML, and the match as a
+    /// schema.org <c>SportsEvent</c> (teams as <c>SportsTeam</c>, <c>startDate</c> the kickoff in UTC when scheduled, <c>superEvent</c> the tournament) with its breadcrumbs.
+    /// </summary>
+    public static string Match(string culture, TournamentMatchPage match, string homeHref, string listHref, string tournamentHref, string canonical, string? baseUrl, string? sport)
+    {
+        string Abs(string path) => baseUrl is null ? path : baseUrl.TrimEnd('/') + path;
+        var title = $"{match.Home} – {match.Away} · {match.TournamentName}";
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "SportsEvent", ["name"] = $"{match.Home} – {match.Away}", ["inLanguage"] = culture, ["url"] = Abs(canonical),
+            ["eventStatus"] = "https://schema.org/EventScheduled",
+            ["homeTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Home },
+            ["awayTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Away },
+            ["superEvent"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsEvent", ["name"] = match.TournamentName, ["url"] = Abs(tournamentHref) },
+        };
+        if (match.KickoffAt is { } kickoff) node["startDate"] = kickoff.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        if (SchemaSport(sport) is { } schemaSport) node["sport"] = schemaSport;
+        var crumbs = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "BreadcrumbList",
+            ["itemListElement"] = new System.Text.Json.Nodes.JsonArray(
+                Crumb(1, Text(culture, "البطولات", "Tournaments"), Abs(listHref)), Crumb(2, match.TournamentName, Abs(tournamentHref)), Crumb(3, $"{match.Home} – {match.Away}", Abs(canonical))),
+        };
+        var jsonLd = new System.Text.Json.Nodes.JsonArray(node, crumbs).ToJsonString();
+        var html = Open(culture, title, homeHref, listHref, canonical, jsonLd)
+            .Append("<h1><bdi>").Append(E(match.Home)).Append("</bdi> – <bdi>").Append(E(match.Away)).Append("</bdi></h1>")
+            .Append("<p class=\"meta\"><a href=\"").Append(E(tournamentHref)).Append("\">").Append(E(match.TournamentName)).Append("</a></p>").Append(match.Html);
+        return Close(html);
+    }
+
+    /// <summary>
+    /// Links the score (or "vs") of each match item whose two teams are named (the module's <c>&lt;li class="tournament-match" id="match-N"&gt;</c>, both
+    /// sides in <c>&lt;bdi&gt;</c>) to that match's page. A bye, or a match waiting for its teams, has no page and stays plain.
+    /// </summary>
+    public static string LinkMatches(string fragment, Func<int, string>? matchHref) =>
+        matchHref is null ? fragment : System.Text.RegularExpressions.Regex.Replace(fragment,
+            "(<li class=\"tournament-match\" id=\"match-(\\d{1,9})\" data-match=\"\\2\">(?:(?!</li>).)*?<span class=\"match-home\"><bdi>(?:(?!</li>).)*?)(<span class=\"match-(?:score|vs)(?: [a-z -]+)?\">(?:(?!</span>).)*</span>)((?:(?!</li>).)*?<span class=\"match-away\"><bdi>)",
+            m => m.Groups[1].Value + "<a class=\"match-link\" href=\"" + E(matchHref(int.Parse(m.Groups[2].Value))) + "\">" + m.Groups[3].Value + "</a>" + m.Groups[4].Value,
+            System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(500));
 
     /// <summary>
     /// The tournament as a schema.org <c>SportsEvent</c> (name, sport, dates, language, address) and its <c>BreadcrumbList</c>, as the
@@ -110,7 +153,7 @@ public static class TournamentPages
             var node = new System.Text.Json.Nodes.JsonObject
             {
                 ["@context"] = "https://schema.org", ["@type"] = "SportsEvent", ["name"] = $"{match.Home} – {match.Away}", ["inLanguage"] = culture,
-                ["url"] = Abs($"{canonical}#match-{match.Id}"), ["startDate"] = kickoff.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                ["url"] = Abs(match.Number > 0 ? $"{canonical}/matches/{match.Number}" : $"{canonical}#match-{match.Id}"), ["startDate"] = kickoff.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
                 ["eventStatus"] = "https://schema.org/EventScheduled",
                 ["homeTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Home },
                 ["awayTeam"] = new System.Text.Json.Nodes.JsonObject { ["@type"] = "SportsTeam", ["name"] = match.Away },
