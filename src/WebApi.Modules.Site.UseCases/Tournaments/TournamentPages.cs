@@ -75,9 +75,24 @@ public static class TournamentPages
         return Close(html);
     }
 
-    public static string Team(string culture, TournamentTeamView team, string tournamentName, string homeHref, string listHref, string tournamentHref, string canonical)
+    public static string Team(string culture, TournamentTeamView team, string tournamentName, string homeHref, string listHref, string tournamentHref, string canonical,
+        string? baseUrl = null, string? sport = null)
     {
-        var html = Open(culture, $"{team.Name} · {tournamentName}", homeHref, listHref, canonical)
+        string Abs(string path) => baseUrl is null ? path : baseUrl.TrimEnd('/') + path;
+        var node = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "SportsTeam", ["name"] = team.Name, ["inLanguage"] = culture, ["url"] = Abs(canonical),
+        };
+        if (SchemaSport(sport) is { } schemaSport) node["sport"] = schemaSport;
+        if (team.Squad is { Count: > 0 } squad)
+            node["athlete"] = new System.Text.Json.Nodes.JsonArray([.. squad.Select(n => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["@type"] = "Person", ["name"] = n })]);
+        var crumbs = new System.Text.Json.Nodes.JsonObject
+        {
+            ["@context"] = "https://schema.org", ["@type"] = "BreadcrumbList",
+            ["itemListElement"] = new System.Text.Json.Nodes.JsonArray(
+                Crumb(1, Text(culture, "البطولات", "Tournaments"), Abs(listHref)), Crumb(2, tournamentName, Abs(tournamentHref)), Crumb(3, team.Name, Abs(canonical))),
+        };
+        var html = Open(culture, $"{team.Name} · {tournamentName}", homeHref, listHref, canonical, new System.Text.Json.Nodes.JsonArray(node, crumbs).ToJsonString())
             .Append("<p class=\"meta\"><a href=\"").Append(E(tournamentHref)).Append("\">").Append(E(tournamentName)).Append("</a></p>").Append(team.Html);
         return Close(html);
     }

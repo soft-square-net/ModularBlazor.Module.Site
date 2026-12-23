@@ -992,7 +992,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var view = team is null ? null : await tournaments.GetAsync(tournamentId, language, digits, ct);
                 if (team is null || view is null) return NotFound(request, lang);
                 var tournamentHref = $"{list}/{tournamentId}";
-                return Page(TournamentPages.Team(language, team, view.Name, home, list, tournamentHref, $"{tournamentHref}/teams/{teamId}"));
+                return Page(TournamentPages.Team(language, team, view.Name, home, list, tournamentHref, $"{tournamentHref}/teams/{teamId}", request.BaseUrl, view.Sport));
             }
             case [var id, "matches", var numberSegment] when int.TryParse(id, out var tournamentId) && int.TryParse(numberSegment, out var number) && tournamentId > 0 && number > 0:
             {

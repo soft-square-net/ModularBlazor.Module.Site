@@ -49,7 +49,7 @@ public sealed class TournamentPagesTests
         }
 
         public Task<TournamentTeamView?> GetTeamAsync(int id, int teamId, string language, bool arabicDigits, CancellationToken ct) =>
-            Task.FromResult<TournamentTeamView?>(id == 1 && teamId == 7 ? new TournamentTeamView(1, 7, "الأهلي", "<section class=\"tournament-team\"><h2><bdi>الأهلي</bdi></h2></section>") : null);
+            Task.FromResult<TournamentTeamView?>(id == 1 && teamId == 7 ? new TournamentTeamView(1, 7, "الأهلي", "<section class=\"tournament-team\"><h2><bdi>الأهلي</bdi></h2></section>", ["علي", "x</script><b>y"]) : null);
     }
 
     private readonly FakeSource _source = new();
@@ -100,6 +100,20 @@ public sealed class TournamentPagesTests
         page.Status.ShouldBe(200);
         page.Body.ShouldContain("<a href=\"/ar/tournaments/1\">دوري الصيف</a>");
         page.Body.ShouldContain("tournament-team");
+    }
+
+    [Fact]
+    public async Task A_team_page_describes_the_team_as_a_sports_team_with_its_squad_and_the_names_cannot_break_out_of_the_script()
+    {
+        var page = await Get("ar/tournaments/1/teams/7");
+
+        var scripts = System.Text.RegularExpressions.Regex.Matches(page.Body, "<script type=\"application/ld\\+json\">(.*?)</script>", System.Text.RegularExpressions.RegexOptions.Singleline);
+        scripts.Count.ShouldBe(1);
+        using var json = System.Text.Json.JsonDocument.Parse(scripts[0].Groups[1].Value);
+        var team = json.RootElement.EnumerateArray().First();
+        team.GetProperty("@type").GetString().ShouldBe("SportsTeam");
+        team.GetProperty("athlete").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ShouldBe(["علي", "x</script><b>y"]);
+        json.RootElement.EnumerateArray().Last().GetProperty("@type").GetString().ShouldBe("BreadcrumbList");
     }
 
     [Fact]
