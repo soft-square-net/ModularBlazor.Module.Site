@@ -84,15 +84,19 @@ public sealed record TournamentView(int Id, string Name, DateOnly? StartsOn, Dat
 }
 
 /// <summary>One team's page in a published tournament.</summary>
-public sealed record TournamentTeamView(int TournamentId, int TeamId, string Name, string Html)
+public sealed record TournamentTeamView(int TournamentId, int TeamId, string Name, string Html, IReadOnlyList<string>? Squad = null)
 {
     public static TournamentTeamView Parse(string json)
     {
         var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The team answer is not a JSON object.");
         var html = TournamentView.Str(root, "html");
         return new TournamentTeamView(TournamentView.Int(root, "tournamentId"), TournamentView.Int(root, "teamId"), TournamentView.Str(root, "name"),
-            WidgetsPage.IsSafe(html) ? html : "");
+            WidgetsPage.IsSafe(html) ? html : "", Names(root["squad"] as JsonArray));
     }
+
+    /// <summary>The names of the squad's players, as the module lists them (names only), at most 60.</summary>
+    private static IReadOnlyList<string> Names(JsonArray? squad) =>
+        squad is null ? [] : [.. squad.OfType<JsonObject>().Select(p => TournamentView.Str(p, "name").Trim()).Where(n => n.Length is > 0 and <= 200).Take(60)];
 }
 
 /// <summary>One match's own page: both teams (in the page's language), the score once played, the kickoff, and the module's finished HTML (the match line, its goals and cards).</summary>
