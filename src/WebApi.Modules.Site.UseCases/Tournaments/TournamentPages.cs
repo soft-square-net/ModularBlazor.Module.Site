@@ -23,7 +23,12 @@ public static class TournamentPages
         ".match-score{font-weight:700;margin-inline:.5rem}.match-vs,.match-leg,.match-pens{color:#666;margin-inline:.5rem}" +
         ".tournament-rounds{display:flex;gap:1rem;overflow-x:auto;align-items:stretch}.tournament-round-column{flex:1 0 13rem;display:flex;flex-direction:column;justify-content:space-around}" +
         ".tournament-round-column .tournament-match{border:1px solid #ccc;border-radius:.4rem;padding:.4rem .6rem;margin-block:.4rem;background:#fafafa}" +
-        "@media (prefers-color-scheme:dark){body{color:#eee;background:#121212}.meta,.match-vs{color:#aaa}a{color:#8ab4f8}th,td,.tournament-match{border-color:#444}thead th{background:#222}.tournament-round-column .tournament-match{background:#1c1c1c}}";
+        ".tournament-lineup{border:1px solid #ddd;border-radius:.5rem;padding:.25rem 1rem .75rem;margin-block:.75rem;background:#fafafa}.tournament-lineup h4{margin-block:.5rem .25rem;font-size:1.1rem}" +
+        ".tournament-lineup ul,.tournament-lineup ol{list-style:none;padding:0;margin:0}.tournament-lineup li{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .4rem;padding:.2rem 0;border-block-end:1px dotted #ddd}" +
+        ".lineup-number,.squad-number{display:inline-block;min-inline-size:1.8rem;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}.lineup-captain{font-weight:700;color:#8a5200}" +
+        ".lineup-minutes,.squad-minutes,.squad-apps,.squad-position{color:#666;font-size:.85rem;margin-inline-start:.4rem}.tournament-lineup .lineup-minutes{margin-inline-start:auto}.lineup-bench li{color:#444}" +
+        ".sub-off{color:#b3261e}.sub-on{color:#1e7a34}" +
+        "@media (prefers-color-scheme:dark){body{color:#eee;background:#121212}.meta,.match-vs{color:#aaa}a{color:#8ab4f8}th,td,.tournament-match{border-color:#444}thead th{background:#222}.tournament-round-column .tournament-match{background:#1c1c1c}.tournament-lineup{background:#1c1c1c;border-color:#444}.tournament-lineup li{border-color:#444}.lineup-minutes,.squad-minutes,.squad-apps,.squad-position,.lineup-bench li{color:#aaa}.lineup-captain{color:#f0b35a}.sub-off{color:#f2877f}.sub-on{color:#7fd48f}}";
 
     private static string E(string? value) => WebUtility.HtmlEncode(value ?? "");
 

@@ -72,6 +72,17 @@ public sealed class TournamentPagesTests
     }
 
     [Fact]
+    public async Task Pages_style_the_lineups_and_the_squad_minutes_with_logical_properties_only()
+    {
+        var page = await Get("ar/tournaments");
+
+        foreach (var selector in new[] { ".tournament-lineup", ".lineup-number", ".lineup-captain", ".lineup-minutes", ".squad-minutes", ".squad-apps", ".sub-off", ".sub-on" })
+            page.Body.ShouldContain(selector);
+        page.Body.ShouldNotContain("margin-left");
+        page.Body.ShouldNotContain("padding-right");
+    }
+
+    [Fact]
     public async Task The_english_list_is_left_to_right()
     {
         var page = await Get("en/tournaments");
