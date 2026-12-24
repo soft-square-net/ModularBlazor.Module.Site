@@ -70,7 +70,10 @@ platform answers an unmapped `/api` route with 401), means Seo is not active for
 own settings. ContentDesigner's render is read the same way: either answer means there is no design.
 
 On every page it serves, the site puts the language folder in the keyword links to tag pages (`/tags/{slug}`, as
-Content renders them, becomes `/{language}/tags/{slug}`). A page's `Content-Language` is its own `<html lang>`; other
+Content renders them, becomes `/{language}/tags/{slug}`). A keyword link an editor made in the text is stored as
+`/tags/{id}`, whatever the tenant's prefix: it becomes `/{language}{tagPrefix}/{id}`, which redirects to the keyword's
+current slug, so it outlives a renamed keyword. Without tag pages only its words are shown. `/tags/{id}` and
+`{tagPrefix}/{slug}` asked for without a language redirect to the tag page in the default (or the host's) language. A page's `Content-Language` is its own `<html lang>`; other
 answers have none.
 
 - **Manual redirects** from `redirects.json` (301, 302 or 410), matched by path, or by path and query when the

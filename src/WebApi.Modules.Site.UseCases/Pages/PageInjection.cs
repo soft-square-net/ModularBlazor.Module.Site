@@ -105,11 +105,30 @@ public static partial class PageInjection
     /// </summary>
     public static string LocalizeKeywordLinks(string html, string? tagPrefix, string? language)
     {
+        html = EditorKeywordLinks(html, tagPrefix, language);
         if (tagPrefix is null || language is null || !html.Contains("keyword-link", StringComparison.Ordinal)) return html;
         var from = "href=\"" + tagPrefix + "/";
         var to = "href=\"/" + Uri.EscapeDataString(language) + tagPrefix + "/";
         return Anchor().Replace(html, m => KeywordClass().IsMatch(m.Value) ? m.Value.Replace(from, to, StringComparison.Ordinal) : m.Value);
     }
+
+    /// <summary>
+    /// The page with the keyword links its editors made (the rich text editor's keyword link button) pointing at the tag
+    /// pages: they are stored as <c>/tags/{id}</c> (<see cref="EditorKeywordPath"/>), without the language or the tenant's own
+    /// prefix, and become <c>/{language}{tagPrefix}/{id}</c>, which goes on to the keyword's current slug. On a site without tag
+    /// pages only their words stay.
+    /// </summary>
+    private static string EditorKeywordLinks(string html, string? tagPrefix, string? language)
+    {
+        if (!html.Contains(EditorKeywordPath, StringComparison.Ordinal)) return html;
+        return EditorKeywordAnchor().Replace(html, m =>
+            tagPrefix is null ? m.Groups[3].Value
+            : language is null ? m.Value
+            : $"{m.Groups[1].Value}/{Uri.EscapeDataString(language)}{tagPrefix}/{m.Groups[2].Value}\">{m.Groups[3].Value}</a>");
+    }
+
+    /// <summary>Where an editor's keyword link points as it is stored, before the keyword's id: the platform's <c>KeywordLinks.Prefix</c>.</summary>
+    public const string EditorKeywordPath = "/tags/";
 
     /// <summary>
     /// The names of the tags the page links to: the text of its keyword links to tag pages (<c>{tagPrefix}/{slug}</c>, with or
@@ -286,6 +305,10 @@ public static partial class PageInjection
 
     [GeneratedRegex(@"<a(\s[^>]*)>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex KeywordAnchor();
+
+    // The renderers write a link of the text with its address and nothing else.
+    [GeneratedRegex(@"(<a href="")/tags/([0-9]{1,10})"">(.*?)</a>", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex EditorKeywordAnchor();
 
     [GeneratedRegex(@"\shref\s*=\s*""([^""]*)""", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Href();
