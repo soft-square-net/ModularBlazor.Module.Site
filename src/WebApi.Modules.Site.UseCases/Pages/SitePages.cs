@@ -181,6 +181,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (trailing) return Redirect(SiteAddress.Encode("/" + path) + (request.Query is { Length: > 0 } q ? "?" + q : ""));
         if (request.Format is not null) return await VariantAsync(request, lang, settings, urls, "/" + path, ct);
         var answer = await PostAsync(request, lang, settings, urls, "/" + path, ct);
+        // A tag page without its language (an editor's keyword link, /tags/12, followed outside the site's pages).
+        if (answer.Status == 404 && TagSubject(segments, settings) is { } tag)
+            return Redirect(ListPath(settings, SiteListKind.Concept,
+                settings.LanguageOf(lang) ?? HostLanguage(request, settings) ?? settings.DefaultLanguage, tag));
         // A kind's prefix with a slash in it looks like a post's address: its list, when no post is there.
         return answer.Status == 404 && segments.Length > 2 && settings.LanguageOf(segments[0]) is { } culture
                && await KindAtAsync(segments, ct) is { } kind
@@ -324,6 +328,18 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     {
         var prefix = settings.TagSegments;
         return prefix.Count > 0 && segments.Length == prefix.Count + 2 && segments[1..^1].SequenceEqual(prefix, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The concept of a tag address without a language: <c>{tagPrefix}/{slug}</c>, or <c>/tags/{id}</c> as an editor's keyword
+    /// link is stored, whatever the tenant's prefix is. Null for any other address, and without tag pages.
+    /// </summary>
+    private static string? TagSubject(string[] segments, SiteSettings settings)
+    {
+        var prefix = settings.TagSegments;
+        if (prefix.Count == 0) return null;
+        if (segments.Length == prefix.Count + 1 && segments[..^1].SequenceEqual(prefix, StringComparer.Ordinal)) return segments[^1];
+        return segments is [var first, var id] && $"/{first}/" == PageInjection.EditorKeywordPath && id.Length <= 10 && id.All(char.IsAsciiDigit) ? id : null;
     }
 
     /// <summary>A list page's path, encoded: <c>/en/</c>, <c>/en/politics</c>, <c>/en/tags/metro</c>.</summary>

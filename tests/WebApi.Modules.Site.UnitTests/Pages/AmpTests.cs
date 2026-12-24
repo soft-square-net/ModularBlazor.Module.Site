@@ -38,6 +38,15 @@ public sealed class AmpTests
     }
 
     [Fact]
+    public async Task AnEditorsKeywordLinkGoesToTheTagPageOnTheAmpPageToo()
+    {
+        Bilingual();
+        _source.Views[("p1", SiteView.Amp)] = "<html amp><head></head><body><p><a href=\"/tags/12\">the port</a></p></body></html>";
+
+        (await Get("amp/en/news/hello")).Body.ShouldContain("<p><a href=\"/en/tags/12\">the port</a></p>");
+    }
+
+    [Fact]
     public async Task TheLanguagesAddressServesTheAmpDesign()
     {
         Bilingual();
