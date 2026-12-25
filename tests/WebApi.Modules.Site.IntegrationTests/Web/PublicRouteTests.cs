@@ -456,7 +456,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var text = await script.Content.ReadAsStringAsync(Ct);
         text.ShouldContain("sendBeacon");
         text.ShouldNotContain("/*");
-        Encoding.UTF8.GetByteCount(text).ShouldBeLessThan(6 * 1024);
+        Encoding.UTF8.GetByteCount(text).ShouldBeLessThan(7 * 1024);
     }
 
     [Fact]

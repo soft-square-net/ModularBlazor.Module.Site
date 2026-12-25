@@ -52,15 +52,34 @@
 
   var format = "full", depth = 0;
 
+  /* The variant holds the post alone; the page also has a trail, ads and the related posts, which stay. A designed page's
+     post is an <article> right in the body: it is replaced where it is, and what is around it is not touched (an ad's frame
+     that moves loads again). In the site's own page the post is laid out with the rest by that page's styles: the body is
+     replaced, and the staging note, the trail and the related posts are put back. */
+  function place(v) {
+    var old = d.body, css = "link[rel=stylesheet],style", post = old.querySelector("body>article"),
+      related = old.querySelector(".mud-widget-related"), body = d.importNode(v.body, true);
+    if (!post) d.head.querySelectorAll(css).forEach(function (n) { n.remove(); });
+    v.head.querySelectorAll(css).forEach(function (n) {
+      if (!n.href || !d.head.querySelector('link[href="' + n.getAttribute("href") + '"]')) d.head.appendChild(d.importNode(n, true));
+    });
+    if (post) {
+      if (post.contains(related)) post.after(related); /* the design had placed it in the post */
+      post.replaceWith.apply(post, Array.from(body.childNodes));
+    } else {
+      body.prepend.apply(body, Array.from(old.querySelectorAll(".site-staging,.site-crumbs")));
+      if (related) body.append(related);
+      old.replaceWith(body);
+    }
+  }
+
   function swap(k) {
     var lang = /[?&]lang=([^&#]*)/.exec(location.search);
     var url = location.pathname + "?format=" + encodeURIComponent(k) + (lang ? "&lang=" + lang[1] : "");
     fetch(url, { credentials: "omit" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
       if (!html) return;
       var v = new DOMParser().parseFromString(html, "text/html");
-      Array.prototype.forEach.call(d.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { n.remove(); });
-      Array.prototype.forEach.call(v.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { d.head.appendChild(d.importNode(n, true)); });
-      d.documentElement.replaceChild(d.importNode(v.body, true), d.body);
+      place(v);
       d.documentElement.setAttribute("data-format", k);
       format = k; depth = 0;
       footer();

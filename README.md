@@ -134,8 +134,9 @@ A **format** is another arrangement of the same post: a page display of the post
 
 **Every page is served as the post's own page.** Search engines, readers without JavaScript and any cache get the
 same canonical HTML: no cookie, no `Vary` on anything new, no user-agent sniffing. A small script on the page
-(`/site-formats.js`, no Blazor, about 2.6 KB gzipped) may then swap in another format, fetched from the post's own
-address with `?format={key}`, after the page loaded. AMP pages are never personalized.
+(`/site-formats.js`, no Blazor, about 3 KB gzipped) may then swap in another format, fetched from the post's own
+address with `?format={key}`, after the page loaded. Only the post is swapped: the trail,
+the ads and the related posts around it stay. AMP pages are never personalized.
 
 **A variant** (`?format=`) is Content's public render with that display (`/api/content/public/{publicId}/render?display=`),
 answered with `X-Robots-Tag: noindex` and a `noindex` meta; its canonical link stays the post's address. It is cached

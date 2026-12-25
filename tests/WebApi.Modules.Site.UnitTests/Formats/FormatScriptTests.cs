@@ -19,7 +19,7 @@ public sealed class FormatScriptTests
         private readonly Engine _engine = new();
 
         public View(string mode, string? stored = null, string culture = "en", string[]? allowed = null, bool beacon = true,
-            int width = 1200, int words = 300)
+            int width = 1200, int words = 300, string? page = null)
         {
             var config = new FormatScript.Config(mode, 0, allowed ?? ["full"], mode == "measure" && beacon ? Beacon : null,
                 "p1", culture, new PostFeatures("post.news", words, 0, 0, 0, 0));
@@ -27,6 +27,7 @@ public sealed class FormatScriptTests
             _engine.SetValue("STORED", stored);
             _engine.SetValue("WIDTH", width);
             _engine.Execute(FakePage);
+            if (page is not null) _engine.Execute(page);
             _engine.Execute(FormatScript.Text);
             _engine.Advanced.ProcessTasks(); // the fake fetch's promises
         }
@@ -41,6 +42,11 @@ public sealed class FormatScriptTests
         public string Fetched => Eval("fetched.join(' ')");
 
         public string Sent => Eval("sent.join(' ')");
+
+        /// <summary>What the body holds now, in order (the classes or ids of its nodes, nested ones in brackets).</summary>
+        public string Body => Eval("outline(document.body)");
+
+        public string Sheets => Eval("document.head.children.map(function (n) { return n.href; }).join(' ')");
 
         public View Click(string label)
         {
@@ -146,6 +152,52 @@ public sealed class FormatScriptTests
         (next.Leave().Sent.Length > 0).ShouldBe(counted);
     }
 
+    /// <summary>A designed page: the post is replaced where it is, and what the page has around it is not touched.</summary>
+    [Fact]
+    public void A_swap_in_a_designed_page_keeps_the_trail_the_ads_and_the_related_posts()
+    {
+        const string page = """
+            document.head.appendChild(sheet('mudtail.css')); document.head.appendChild(sheet('ads.css'));
+            [['nav', 'site-crumbs'], ['div', 'mud-ad'], ['article', 'post'], ['section', 'mud-widget-related'], ['div', 'mud-ad']]
+              .forEach(function (n) { document.body.appendChild(element(n[0], n[1])); });
+            """;
+
+        var view = new View("contextual", allowed: ["full", "full-skim"], width: 400, words: 900, page: page);
+
+        view.Body.ShouldBe("site-crumbs mud-ad variant mud-widget-related mud-ad");
+        view.Sheets.ShouldBe("mudtail.css ads.css variant.css"); // a stylesheet both have is not loaded again
+    }
+
+    /// <summary>A design that lists the related posts inside the post: the list outlives the post it was in.</summary>
+    [Fact]
+    public void Related_posts_the_design_placed_in_the_post_are_kept_after_it()
+    {
+        const string page = """
+            document.body.appendChild(element('article', 'post')).appendChild(element('section', 'mud-widget-related'));
+            document.body.appendChild(element('div', 'mud-ad'));
+            """;
+
+        new View("contextual", allowed: ["full", "full-skim"], width: 400, words: 900, page: page)
+            .Body.ShouldBe("variant mud-widget-related mud-ad");
+    }
+
+    /// <summary>The site's own page (no design): its layout goes with its styles; the trail and the related posts stay.</summary>
+    [Fact]
+    public void A_swap_in_the_sites_own_page_puts_the_trail_and_the_related_posts_back()
+    {
+        const string page = """
+            document.head.appendChild(sheet('own.css'));
+            document.body.appendChild(element('div', 'site-staging')); document.body.appendChild(element('nav', 'site-crumbs'));
+            var main = document.body.appendChild(element('main', 'main'));
+            main.appendChild(element('article', 'post')); main.appendChild(element('section', 'mud-widget-related'));
+            """;
+
+        var view = new View("contextual", allowed: ["full", "full-skim"], width: 400, words: 900, page: page);
+
+        view.Body.ShouldBe("site-staging site-crumbs variant mud-widget-related");
+        view.Sheets.ShouldBe("mudtail.css variant.css");
+    }
+
     [Fact]
     public void The_question_about_the_counts_survives_the_swap_to_another_format()
     {
@@ -190,14 +242,46 @@ public sealed class FormatScriptTests
     private const string FakePage = """
         var store = {}, sent = [], fetched = [], handlers = {};
         if (STORED !== null) store['site-formats'] = STORED;
-        function element(tag) {
+        function element(tag, className) {
+          var children = [];
           return {
-            tagName: tag, children: [], textContent: '', id: '', style: {}, parent: null,
+            tagName: tag, children: children, childNodes: children, className: className || '', textContent: '', id: '', style: {}, parent: null,
+            get firstChild() { return children[0] || null; },
+            get nextSibling() { var a = this.parent && this.parent.children; return a && a[a.indexOf(this) + 1] || null; },
             setAttribute: function () {},
-            appendChild: function (c) { c.parent = this; this.children.push(c); return c; },
-            remove: function () { var a = this.parent && this.parent.children; if (a) a.splice(a.indexOf(this), 1); },
-            querySelectorAll: function () { return []; }
+            appendChild: function (c) { return this.insertBefore(c, null); },
+            insertBefore: function (c, next) {
+              c.remove();
+              c.parent = this;
+              children.splice(next ? children.indexOf(next) : children.length, 0, c);
+              return c;
+            },
+            remove: function () { var a = this.parent && this.parent.children; if (a) a.splice(a.indexOf(this), 1); this.parent = null; },
+            append: function (c) { this.appendChild(c); },
+            prepend: function () { var first = children[0]; for (var i = 0; i < arguments.length; i++) this.insertBefore(arguments[i], first); },
+            after: function (c) { this.parent.insertBefore(c, this.nextSibling); },
+            replaceWith: function () {
+              if (this === document.body) { document.body = arguments[0]; return; }
+              for (var i = 0; i < arguments.length; i++) this.parent.insertBefore(arguments[i], this);
+              this.remove();
+            },
+            getAttribute: function (name) { return this[name]; },
+            contains: function (n) { while (n && n !== this) n = n.parent; return n === this; },
+            querySelector: function (s) { return this.querySelectorAll(s)[0] || null; },
+            querySelectorAll: function (s) { /* .class,.class; the stylesheets, or the one with an address; body>article */
+              if (s === 'body>article') return children.filter(function (c) { return c.tagName === 'article'; });
+              var href = /href="([^"]*)"/.exec(s);
+              if (href) return children.filter(function (c) { return c.href === href[1]; });
+              return children.reduce(function (all, c) {
+                var hit = s.split(',').some(function (one) { return one[0] === '.' ? c.className === one.slice(1) : c.tagName === one.split('[')[0]; });
+                return all.concat(hit ? [c] : [], c.querySelectorAll(s));
+              }, []);
+            }
           };
+        }
+        function sheet(href) { var link = element('link'); link.href = href; return link; }
+        function outline(node) {
+          return node.children.map(function (c) { return (c.className || c.id || c.tagName) + (c.children.length ? '[' + outline(c) + ']' : ''); }).join(' ');
         }
         function find(node, test) {
           if (test(node)) return node;
@@ -214,7 +298,6 @@ public sealed class FormatScriptTests
             return id === 'site-formats' ? config : find(document.body, function (n) { return n.id === id; });
           }
         };
-        root.replaceChild = function (next) { document.body = next; };
         var window = {
           innerWidth: WIDTH, innerHeight: 800, scrollY: 0,
           localStorage: {
@@ -232,7 +315,12 @@ public sealed class FormatScriptTests
           return Promise.resolve({ ok: true, text: function () { return Promise.resolve('<html></html>'); } });
         }
         function DOMParser() {}
-        DOMParser.prototype.parseFromString = function () { return { head: element('head'), body: element('body') }; };
+        DOMParser.prototype.parseFromString = function () {
+          var v = { head: element('head'), body: element('body') };
+          v.head.appendChild(sheet('mudtail.css')); v.head.appendChild(sheet('variant.css'));
+          v.body.appendChild(element('article', 'variant'));
+          return v;
+        };
         function fire(type) { (handlers[type] || []).slice().forEach(function (h) { h(); }); }
         function question() {
           var bar = document.getElementById('site-formats-ask');
