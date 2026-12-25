@@ -52,15 +52,41 @@
 
   var format = "full", depth = 0;
 
+  function each(list, fn) { Array.prototype.slice.call(list).forEach(fn); }
+
+  /* The variant holds the post alone; the page also has a trail, ads and the related posts, which stay. A designed page's
+     post is an <article> right in the body: it is replaced where it is, and what is around it is not touched (an ad's frame
+     that moves loads again). In the site's own page the post is laid out with the rest by that page's styles: the body is
+     replaced, and the staging note, the trail and the related posts are put back. */
+  function place(v) {
+    var old = d.body, kids = old.children, post = null, i;
+    for (i = 0; i < kids.length && !post; i++) if (/^article$/i.test(kids[i].tagName)) post = kids[i];
+    var related = old.querySelector(".mud-widget-related"), above = old.querySelectorAll(".site-staging,.site-crumbs");
+    var sheets = v.head.querySelectorAll("link[rel=stylesheet],style"), have = {};
+    if (post) {
+      each(d.head.querySelectorAll("link[rel=stylesheet]"), function (n) { have[n.href] = 1; });
+      each(sheets, function (n) { if (!n.href || !have[n.href]) d.head.appendChild(d.importNode(n, true)); });
+      var after = post.nextSibling;
+      each(v.body.childNodes, function (n) { old.insertBefore(d.importNode(n, true), post); });
+      post.remove();
+      if (related && !old.contains(related)) old.insertBefore(related, after); /* the design had placed it in the post */
+      return;
+    }
+    each(d.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { n.remove(); });
+    each(sheets, function (n) { d.head.appendChild(d.importNode(n, true)); });
+    var body = d.importNode(v.body, true), first = body.firstChild;
+    d.documentElement.replaceChild(body, old);
+    each(above, function (n) { body.insertBefore(n, first); });
+    if (related) body.appendChild(related);
+  }
+
   function swap(k) {
     var lang = /[?&]lang=([^&#]*)/.exec(location.search);
     var url = location.pathname + "?format=" + encodeURIComponent(k) + (lang ? "&lang=" + lang[1] : "");
     fetch(url, { credentials: "omit" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
       if (!html) return;
       var v = new DOMParser().parseFromString(html, "text/html");
-      Array.prototype.forEach.call(d.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { n.remove(); });
-      Array.prototype.forEach.call(v.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { d.head.appendChild(d.importNode(n, true)); });
-      d.documentElement.replaceChild(d.importNode(v.body, true), d.body);
+      place(v);
       d.documentElement.setAttribute("data-format", k);
       format = k; depth = 0;
       footer();
