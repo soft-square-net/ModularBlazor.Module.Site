@@ -14,7 +14,8 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 /// error pages. Every value of the post is HTML-encoded; formatted text goes through <see cref="RichTextSanitizer"/>.
 /// <para>The published document comes without its field definitions (an anonymous reader cannot read them), so the page
 /// shows what is surely text: the title, the summary, the body values of the standard fields, the text of the post's
-/// blocks and any other value that holds markup. Other values (names, dates, ids, choices, files) are left out, and so
+/// blocks and any other value that holds markup. The authors are those Content
+/// names beside the document. Other values (names, dates, ids, choices, files) are left out, and so
 /// are images and media, whose public addresses and sizes the document does not hold.</para>
 /// </summary>
 public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
@@ -80,6 +81,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("<p class=\"meta\">").Append(Encode(SiteText.For(culture).Published))
             .Append(": <time datetime=\"").Append(post.PublishedAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture))
             .Append("\" dir=\"ltr\">").Append(date).Append("</time></p>");
+        Byline(html, post.Authors, culture);
         if (summary is not null) html.Append("<p class=\"summary\">").Append(Encode(summary)).Append("</p>");
 
         var hasBody = false;
@@ -111,6 +113,21 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         if (sidebar is not null) Sidebar(html, culture, sidebar);
         html.Append("</body></html>");
         return html.ToString();
+    }
+
+    /// <summary>The authors, each linked to their page.</summary>
+    private static void Byline(StringBuilder html, IReadOnlyList<SiteAuthor> authors, string culture)
+    {
+        if (authors.Count == 0) return;
+        var text = SiteText.For(culture);
+        html.Append("<p class=\"meta\">").Append(Encode(text.By)).Append(' ');
+        for (var i = 0; i < authors.Count; i++)
+        {
+            if (i > 0) html.Append(text.Comma);
+            var name = $"<bdi>{Encode(authors[i].Name)}</bdi>";
+            html.Append(SitePages.AuthorPath(authors[i], culture) is { } path ? $"<a href=\"{Encode(path)}\" rel=\"author\">{name}</a>" : name);
+        }
+        html.Append("</p>");
     }
 
     /// <summary>The CSS of the site's list pages, besides the page's.</summary>

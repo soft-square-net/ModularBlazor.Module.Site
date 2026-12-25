@@ -28,6 +28,34 @@ public sealed partial class PostJsonLdTests
     private SitePost English() =>
         _source.Publish(Samples.Post(title: "Fourth line opens", path: "/en/news/fourth-line", language: "en"));
 
+    [Fact]
+    public async Task ThePlainPageLinksEachAuthorToTheirPageAndSaysSoInItsJsonLd()
+    {
+        _source.Publish(Samples.Post(title: "افتتاح الخط الرابع", path: "/ar/news/line-4", language: "ar") with
+        {
+            Authors = [new SiteAuthor("سلمى فؤاد", "سلمى-فؤاد"), new SiteAuthor("<b>!</b>", null)]
+        });
+
+        var page = (await Get("ar/news/line-4")).Body;
+
+        var path = "/ar/authors/" + Uri.EscapeDataString("سلمى-فؤاد");
+        page.ShouldContain($"<p class=\"meta\">بقلم <a href=\"{path}\" rel=\"author\"><bdi>سلمى فؤاد</bdi></a>، <bdi>&lt;b&gt;!&lt;/b&gt;</bdi></p>");
+        var authors = Nodes(page).Single(n => n.GetProperty("@type").GetString() == "Article").GetProperty("author").EnumerateArray().ToList();
+        authors[0].GetProperty("url").GetString().ShouldBe("https://news.example" + path);
+        authors[1].TryGetProperty("url", out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task APostWithoutAuthorsHasNoByline()
+    {
+        English();
+
+        var page = (await Get("en/news/fourth-line")).Body;
+
+        page.ShouldNotContain("rel=\"author\"");
+        page.ShouldNotContain(">By ");
+    }
+
     private static string Design(string article) =>
         "<!doctype html><html><head><title>t</title><script type=\"application/ld+json\">" + article + "</script></head><body>d</body></html>";
 
