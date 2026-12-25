@@ -84,7 +84,10 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
 
     private sealed record PostWire(string? PublicId, string? Title, DateTimeOffset PublishedAt, JsonElement Document,
         List<string>? Languages, List<string>? ServedLanguages, string? UrlPrefix, string? CanonicalPath, string? Body,
-        string? Language = null, string? OriginalLanguage = null, List<AddressWire>? Addresses = null, string? CategoryId = null);
+        string? Language = null, string? OriginalLanguage = null, List<AddressWire>? Addresses = null, string? CategoryId = null,
+        List<AuthorWire>? Authors = null);
+
+    private sealed record AuthorWire(string? Name, string? Slug);
 
     private sealed record ResolvedWire(string? Status, string? PublicId, string? Location, PostWire? Post, string? Language = null);
 
@@ -242,7 +245,9 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         {
             OriginalLanguage = post.OriginalLanguage is { Length: > 0 } original ? original : null,
             Addresses = [.. (post.Addresses ?? []).Where(a => a.Path is not null).Select(a => new SiteLink(a.Culture, a.Path!))],
-            CategoryId = post.CategoryId
+            CategoryId = post.CategoryId,
+            Authors = [.. (post.Authors ?? []).Where(a => !string.IsNullOrWhiteSpace(a.Name))
+                .Select(a => new SiteAuthor(a.Name!.Trim(), a.Slug is { Length: > 0 } slug ? slug : null))]
         };
     }
 

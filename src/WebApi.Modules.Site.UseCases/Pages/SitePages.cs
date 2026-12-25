@@ -310,6 +310,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// <summary>The folder of the authors' pages: <c>/{language}/authors/{address}</c>.</summary>
     private const string AuthorsSegment = "authors";
 
+    /// <summary>The page of an author of a post in the language; null for an author without an address.</summary>
+    internal static string? AuthorPath(SiteAuthor author, string language) =>
+        author.Slug is { } slug ? SiteAddress.Encode($"/{language}/{AuthorsSegment}/{slug}") : null;
+
     // ---- list pages ---------------------------------------------------------------------------------------------------
 
     /// <summary>Which list page a path of a language is: its home (one segment), a section (two), or a tag page.</summary>
@@ -747,7 +751,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         else
         {
             // The site's own page has no designed article: its JSON-LD is written from the post's own values.
-            ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture);
+            ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture, to => urls.Absolute(language, to));
             // The tenant's template of posts without a design (fail open: the built-in page). The AMP page keeps one column.
             var layout = amp || templates is null ? null : await templates.PageAsync(TemplateKinds.Post, language, ct);
             var rows = layout is null ? null : await ArrangeAsync(layout, language, 1, 0, ListDisplay(), [], ct, exclude: post.PublicId);

@@ -93,10 +93,11 @@ public static partial class JsonLdPage
 
     /// <summary>
     /// The article of a page the site writes itself, from the post's own values: its headline, summary, address, language
-    /// and when it went live. A post of this page has no author, image or kind's schema.org type the site could name, so the
-    /// type is <c>Article</c> and those are left out.
+    /// when it went live, and its authors with their pages. A post of this page has no image or kind's schema.org type the
+    /// site could name, so the type is <c>Article</c> and those are left out.
     /// </summary>
-    public static JsonObject Article(Sources.SitePost post, string headline, string url, string language) => new()
+    /// <param name="absolute">A site path as a full address.</param>
+    public static JsonObject Article(Sources.SitePost post, string headline, string url, string language, Func<string, string> absolute) => new()
     {
         ["@type"] = "Article",
         ["@id"] = url + "#article",
@@ -104,6 +105,12 @@ public static partial class JsonLdPage
         ["mainEntityOfPage"] = new JsonObject { ["@type"] = "WebPage", ["@id"] = url },
         ["headline"] = headline,
         ["description"] = post.Summary,
+        ["author"] = post.Authors.Count == 0 ? null : new JsonArray([.. post.Authors.Select(a => new JsonObject
+        {
+            ["@type"] = "Person",
+            ["name"] = a.Name,
+            ["url"] = SitePages.AuthorPath(a, language) is { } path ? absolute(path) : null
+        })]),
         ["datePublished"] = post.PublishedAt.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
         ["inLanguage"] = language
     };

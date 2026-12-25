@@ -42,6 +42,9 @@ per page).
 - **Breadcrumbs** on list pages and on every post page, designed or default: shown (a `nav` after `<body>`) and as
   `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post. The section is also
   written as `articleSection` into each article of a designed page's JSON-LD that has none.
+- **Authors:** a post without a design shows its authors under the title, each linked to `/{language}/authors/{slug}`, and
+  names them with those addresses in its JSON-LD (Content's `authors`; an older Content sends none, and there is no line).
+  A designed page links its byline itself (`ContentDesigner:AuthorUrlTemplate`).
 - **One JSON-LD script per post page**, in the `<head>` of the web page and of the AMP page alike
   (`<script type="application/ld+json">`; AMP allows it as a non-executable script). The designed article
   (ContentDesigner / DynamicFields' `PageHead`) and the trail are written as one `@graph` in the place of the article's

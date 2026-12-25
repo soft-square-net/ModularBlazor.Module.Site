@@ -46,7 +46,13 @@ public sealed record SitePost(string PublicId, string Title, DateTimeOffset Publ
 
     /// <summary>Content's category of the post (<c>{pressId}-{termId}</c>): its section, for the breadcrumbs.</summary>
     public string? CategoryId { get; init; }
+
+    /// <summary>Who wrote it, as readers may see it; empty when the source does not say.</summary>
+    public IReadOnlyList<SiteAuthor> Authors { get; init; } = [];
 }
+
+/// <summary>An author of a post: their name, and the address of their page (<c>/{language}/authors/{Slug}</c>); null without one.</summary>
+public sealed record SiteAuthor(string Name, string? Slug);
 
 /// <summary>
 /// Which designed view of a post. <see cref="Page"/> is the web page asked without a view: the responsive page, or the

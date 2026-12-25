@@ -28,6 +28,12 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>The ribbon of a site that may not be indexed.</summary>
     public string Staging { get; init; } = "";
 
+    /// <summary>The word before a post's authors.</summary>
+    public string By { get; init; } = "";
+
+    /// <summary>What separates names in a sentence.</summary>
+    public string Comma { get; init; } = ", ";
+
     public string PageOf(int number) => string.Format(System.Globalization.CultureInfo.InvariantCulture, PageNumber, number);
 
     private static SiteText English { get; } = new("en", "Published",
@@ -36,7 +42,8 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "Temporarily unavailable", "Please try again in a moment.")
     {
         Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
-        Pages = "Pages", Languages = "Languages", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines"
+        Pages = "Pages", Languages = "Languages", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
+        By = "By"
     };
 
     private static SiteText Arabic { get; } = new("ar", "تاريخ النشر",
@@ -45,7 +52,8 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.")
     {
         Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
-        Pages = "الصفحات", Languages = "اللغات", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث"
+        Pages = "الصفحات", Languages = "اللغات", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
+        By = "بقلم", Comma = "، "
     };
 
     /// <summary>A language's own name, for the language switcher; the tag when the site does not know it.</summary>
