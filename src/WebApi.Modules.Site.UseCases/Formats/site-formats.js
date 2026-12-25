@@ -52,32 +52,25 @@
 
   var format = "full", depth = 0;
 
-  function each(list, fn) { Array.prototype.slice.call(list).forEach(fn); }
-
   /* The variant holds the post alone; the page also has a trail, ads and the related posts, which stay. A designed page's
      post is an <article> right in the body: it is replaced where it is, and what is around it is not touched (an ad's frame
      that moves loads again). In the site's own page the post is laid out with the rest by that page's styles: the body is
      replaced, and the staging note, the trail and the related posts are put back. */
   function place(v) {
-    var old = d.body, kids = old.children, post = null, i;
-    for (i = 0; i < kids.length && !post; i++) if (/^article$/i.test(kids[i].tagName)) post = kids[i];
-    var related = old.querySelector(".mud-widget-related"), above = old.querySelectorAll(".site-staging,.site-crumbs");
-    var sheets = v.head.querySelectorAll("link[rel=stylesheet],style"), have = {};
+    var old = d.body, css = "link[rel=stylesheet],style", post = old.querySelector("body>article"),
+      related = old.querySelector(".mud-widget-related"), body = d.importNode(v.body, true);
+    if (!post) d.head.querySelectorAll(css).forEach(function (n) { n.remove(); });
+    v.head.querySelectorAll(css).forEach(function (n) {
+      if (!n.href || !d.head.querySelector('link[href="' + n.getAttribute("href") + '"]')) d.head.appendChild(d.importNode(n, true));
+    });
     if (post) {
-      each(d.head.querySelectorAll("link[rel=stylesheet]"), function (n) { have[n.href] = 1; });
-      each(sheets, function (n) { if (!n.href || !have[n.href]) d.head.appendChild(d.importNode(n, true)); });
-      var after = post.nextSibling;
-      each(v.body.childNodes, function (n) { old.insertBefore(d.importNode(n, true), post); });
-      post.remove();
-      if (related && !old.contains(related)) old.insertBefore(related, after); /* the design had placed it in the post */
-      return;
+      if (post.contains(related)) post.after(related); /* the design had placed it in the post */
+      post.replaceWith.apply(post, Array.from(body.childNodes));
+    } else {
+      body.prepend.apply(body, Array.from(old.querySelectorAll(".site-staging,.site-crumbs")));
+      if (related) body.append(related);
+      old.replaceWith(body);
     }
-    each(d.head.querySelectorAll("link[rel=stylesheet],style"), function (n) { n.remove(); });
-    each(sheets, function (n) { d.head.appendChild(d.importNode(n, true)); });
-    var body = d.importNode(v.body, true), first = body.firstChild;
-    d.documentElement.replaceChild(body, old);
-    each(above, function (n) { body.insertBefore(n, first); });
-    if (related) body.appendChild(related);
   }
 
   function swap(k) {

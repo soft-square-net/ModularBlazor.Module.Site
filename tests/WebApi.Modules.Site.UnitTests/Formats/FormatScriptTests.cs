@@ -257,9 +257,21 @@ public sealed class FormatScriptTests
               return c;
             },
             remove: function () { var a = this.parent && this.parent.children; if (a) a.splice(a.indexOf(this), 1); this.parent = null; },
+            append: function (c) { this.appendChild(c); },
+            prepend: function () { var first = children[0]; for (var i = 0; i < arguments.length; i++) this.insertBefore(arguments[i], first); },
+            after: function (c) { this.parent.insertBefore(c, this.nextSibling); },
+            replaceWith: function () {
+              if (this === document.body) { document.body = arguments[0]; return; }
+              for (var i = 0; i < arguments.length; i++) this.parent.insertBefore(arguments[i], this);
+              this.remove();
+            },
+            getAttribute: function (name) { return this[name]; },
             contains: function (n) { while (n && n !== this) n = n.parent; return n === this; },
             querySelector: function (s) { return this.querySelectorAll(s)[0] || null; },
-            querySelectorAll: function (s) { /* .class,.class, or the stylesheets */
+            querySelectorAll: function (s) { /* .class,.class; the stylesheets, or the one with an address; body>article */
+              if (s === 'body>article') return children.filter(function (c) { return c.tagName === 'article'; });
+              var href = /href="([^"]*)"/.exec(s);
+              if (href) return children.filter(function (c) { return c.href === href[1]; });
               return children.reduce(function (all, c) {
                 var hit = s.split(',').some(function (one) { return one[0] === '.' ? c.className === one.slice(1) : c.tagName === one.split('[')[0]; });
                 return all.concat(hit ? [c] : [], c.querySelectorAll(s));
@@ -286,7 +298,6 @@ public sealed class FormatScriptTests
             return id === 'site-formats' ? config : find(document.body, function (n) { return n.id === id; });
           }
         };
-        root.replaceChild = function (next) { document.body = next; };
         var window = {
           innerWidth: WIDTH, innerHeight: 800, scrollY: 0,
           localStorage: {
