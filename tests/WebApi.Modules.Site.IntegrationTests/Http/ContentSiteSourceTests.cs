@@ -215,6 +215,8 @@ public sealed class ContentSiteSourceTests
         _gateway.Answer(HttpStatusCode.OK, """
             {"status":"found","publicId":"p1","language":"ar","post":{"publicId":"p1","title":"مرحبا","publishedAt":"2026-11-28T10:00:00+00:00",
              "authors":[{"name":"منى علي","slug":"mona-ali"},{"name":"Desk","slug":null},{"name":" ","slug":"x"}],
+             "concepts":[{"id":"8","slug":"alexandria","labels":[{"language":"ar","name":"الإسكندرية","alternates":["إسكندرية"]},{"language":"en","name":" ","alternates":[]}],
+                          "sameAs":["https://www.wikidata.org/wiki/Q87","javascript:alert(1)"],"from":["keywords","about"]},{"id":"9","slug":""}],
              "categoryId":"press-12","document":{"schemaId":"post.news","content":{},"children":[]},"languages":["en"],"servedLanguages":["ar"],
              "urlPrefix":"news","canonicalPath":"/ar/news/مرحبا","language":"ar","originalLanguage":"en",
              "addresses":[{"culture":"en","path":"/en/news/hello"},{"culture":"ar","path":"/ar/news/مرحبا"}]}}
@@ -228,6 +230,13 @@ public sealed class ContentSiteSourceTests
         answer.Post.OriginalLanguage.ShouldBe("en");
         answer.Post.CategoryId.ShouldBe("press-12");
         answer.Post.Authors.ShouldBe([new SiteAuthor("منى علي", "mona-ali"), new SiteAuthor("Desk", null)]);
+        var concept = answer.Post.Concepts.ShouldHaveSingleItem();
+        concept.Slug.ShouldBe("alexandria");
+        var names = concept.Names.ShouldHaveSingleItem();
+        (names.Language, names.Name).ShouldBe(("ar", "الإسكندرية"));
+        names.Alternates.ShouldBe(["إسكندرية"]);
+        concept.SameAs.ShouldBe(["https://www.wikidata.org/wiki/Q87"]);
+        concept.Roles.ShouldBe(["keywords", "about"]);
         answer.Post.Addresses.ShouldBe([new SiteLink("en", "/en/news/hello"), new SiteLink("ar", "/ar/news/مرحبا")]);
     }
 

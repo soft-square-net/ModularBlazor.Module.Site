@@ -85,7 +85,11 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     private sealed record PostWire(string? PublicId, string? Title, DateTimeOffset PublishedAt, JsonElement Document,
         List<string>? Languages, List<string>? ServedLanguages, string? UrlPrefix, string? CanonicalPath, string? Body,
         string? Language = null, string? OriginalLanguage = null, List<AddressWire>? Addresses = null, string? CategoryId = null,
-        List<AuthorWire>? Authors = null);
+        List<AuthorWire>? Authors = null, List<ConceptWire>? Concepts = null);
+
+    private sealed record ConceptWire(string? Slug, List<ConceptNamesWire>? Labels, List<string>? SameAs, List<string>? From);
+
+    private sealed record ConceptNamesWire(string? Language, string? Name, List<string>? Alternates);
 
     private sealed record AuthorWire(string? Name, string? Slug);
 
@@ -247,7 +251,11 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
             Addresses = [.. (post.Addresses ?? []).Where(a => a.Path is not null).Select(a => new SiteLink(a.Culture, a.Path!))],
             CategoryId = post.CategoryId,
             Authors = [.. (post.Authors ?? []).Where(a => !string.IsNullOrWhiteSpace(a.Name))
-                .Select(a => new SiteAuthor(a.Name!.Trim(), a.Slug is { Length: > 0 } slug ? slug : null))]
+                .Select(a => new SiteAuthor(a.Name!.Trim(), a.Slug is { Length: > 0 } slug ? slug : null))],
+            Concepts = [.. (post.Concepts ?? []).Where(c => c.Slug is { Length: > 0 }).Select(c => new SiteConcept(c.Slug!,
+                [.. (c.Labels ?? []).Where(l => l.Language is { Length: > 0 } && !string.IsNullOrWhiteSpace(l.Name))
+                    .Select(l => new SiteConceptNames(l.Language!, l.Name!.Trim(), l.Alternates ?? []))],
+                [.. (c.SameAs ?? []).Where(IsWebAddress)], c.From ?? []))]
         };
     }
 

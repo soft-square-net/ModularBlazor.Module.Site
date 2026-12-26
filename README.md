@@ -53,6 +53,10 @@ per page).
   Module.Seo's publication profile in the page's language, `profile.json`), `dateModified` (when the version readers see
   went live, if not before `datePublished`), `inLanguage`, `articleSection`. A page the site writes itself (no design)
   gets an `Article` from the post's own headline, summary, address, language and date, with no author or image made up.
+  The post's keywords are written whole, on every kind of post (Content's `concepts`): each of `keywords` is a `DefinedTerm`,
+  each of `about` and `mentions` a `Thing`, with `name` and `alternateName` in the page's language, `url` (its tag page) and
+  `sameAs`. A name the design wrote becomes its concept's object, an object the design wrote gets only what it lacks, and
+  words that are no concept stay.
   No `null`, empty string, empty list or empty object is written; letters (Arabic) are written as they are; `<`, `>`, `&`
   and U+2028/U+2029 are escaped, so no value can end the script.
 - **JSON-LD**: `WebSite` and the publisher (`NewsMediaOrganization`) and an `ItemList` on the home page;

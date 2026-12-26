@@ -49,7 +49,19 @@ public sealed record SitePost(string PublicId, string Title, DateTimeOffset Publ
 
     /// <summary>Who wrote it, as readers may see it; empty when the source does not say.</summary>
     public IReadOnlyList<SiteAuthor> Authors { get; init; } = [];
+
+    /// <summary>The Keywords concepts it names, in its own order; empty when the source does not say.</summary>
+    public IReadOnlyList<SiteConcept> Concepts { get; init; } = [];
 }
+
+/// <summary>
+/// A concept a post names: its slug (the tag page), its names in each language, its <c>sameAs</c> addresses, and
+/// <see cref="Roles"/>, where the post names it (<c>keywords</c>, <c>about</c>, <c>mentions</c>).
+/// </summary>
+public sealed record SiteConcept(string Slug, IReadOnlyList<SiteConceptNames> Names, IReadOnlyList<string> SameAs, IReadOnlyList<string> Roles);
+
+/// <summary>A concept's name in one language and its other names there.</summary>
+public sealed record SiteConceptNames(string Language, string Name, IReadOnlyList<string> Alternates);
 
 /// <summary>An author of a post: their name, and the address of their page (<c>/{language}/authors/{Slug}</c>); null without one.</summary>
 public sealed record SiteAuthor(string Name, string? Slug);
