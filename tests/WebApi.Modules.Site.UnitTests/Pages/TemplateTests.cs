@@ -126,6 +126,7 @@ public class TemplateTests
         var path = post.CanonicalPath!.TrimStart('/');
         var built = (await Get(path)).Body;
         (await Plain(path)).Body.ShouldBe(built);
+        built.ShouldNotContain("rel=\"stylesheet\""); // no lists, so nothing to draw
 
         _templates.Pages["post"] = Layout([new(RegionTypes.Main, 8), new(RegionTypes.Widgets, 4, Area: WidgetAreas.PostSidebar)],
             [Latest(2, "More")]);
@@ -135,6 +136,7 @@ public class TemplateTests
         Count(page.Body, "<article>").ShouldBe(1);
         Count(page.Body, "<h1>").ShouldBe(1);
         page.Body.ShouldContain("site-region site-w8\"><article>");
+        page.Body.ShouldContain("css/packs/editorial.min.css\"><style>");
         page.Body.ShouldContain(">side<");
         page.Body.ShouldNotContain(">after<"); // the template places no widgets under the post
         page.Body.ShouldContain("More</h2>");

@@ -56,7 +56,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
     /// <param name="alternates">The post in each of its languages (<c>hreflang</c>, then <c>x-default</c>), encoded; also the language switcher.</param>
     public string Post(SitePost post, string culture, bool amp, string canonical, string? ampLink,
         IReadOnlyList<Alternate>? alternates = null, WidgetsPage? widgets = null,
-        IReadOnlyList<IReadOnlyList<LayoutCell>>? layout = null)
+        IReadOnlyList<IReadOnlyList<LayoutCell>>? layout = null, IReadOnlyList<string>? stylesheets = null)
     {
         var root = Property(post.Document, "content");
         var summary = Text(post.Summary) ?? Text(root, "description");
@@ -68,6 +68,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         // With a template the widgets are where it places them.
         var afterBody = layout is null ? widgets?.Html(WidgetAreas.PostAfterBody) : null;
         var sidebar = amp || layout is not null ? null : widgets?.Html(WidgetAreas.PostSidebar);
+        if (layout is not null) Stylesheets(html, stylesheets ?? []);
         var start = html.Length;
         if (layout is null) Style(html, amp, sidebar is not null || afterBody is not null);
         // The sidebar is for the web page only; the AMP page keeps one column (it has no room for a second one).
@@ -141,12 +142,19 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         ".site-langs ul{list-style:none;margin:0;padding:0;display:flex;gap:.75rem;font-size:.95rem}" +
         ".site-intro{color:#444;max-width:42rem}" +
         ".site-list{list-style:none;margin:1.5rem 0;padding:0;display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))}" +
-        ".site-list img{max-width:100%;height:auto;display:block}.site-list h2,.site-list h3{font-size:1.15rem;line-height:1.4;margin-block:.5rem .25rem}" +
+        // :where(): the site's look of a card gives way to the sizes and spacing its display sets (data-mb-*).
+        ":where(.site-list) img{max-width:100%;height:auto;display:block}:where(.site-list) :is(h2,h3){font-size:1.15rem;line-height:1.4}" +
+        ".site-list>li>article>:is(h2,h3){margin-block:.5rem .25rem}" +
+        ":where(.site-list :is([data-df-chips],[data-df-tags])){list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem .5rem;justify-self:start}" +
+        ":where(.site-list :is([data-df-chips],[data-df-tags])[data-mb-tone]:not([data-mb-tone=default])){padding-inline:.5rem}" +
         // A card is one link to its post: it reads as text, and only its title is underlined when pointed at or focused.
         ".site-list a[data-df-node=link]{display:block;color:inherit;text-decoration:none}" +
         ".site-list a[data-df-node=link]:is(:hover,:focus-visible) :is(h2,h3){text-decoration:underline}" +
         ".site-pager{display:flex;gap:1rem;align-items:center;justify-content:center;margin-block:2rem}" +
-        "@media (prefers-color-scheme:dark){.site-intro{color:#bbb}}";
+        // The stylesheets' theme is light unless told otherwise: its colors on the site's dark page.
+        "@media (prefers-color-scheme:dark){.site-intro{color:#bbb}:root{--mud-palette-background:#121212;--mud-palette-surface:#1e1e1e;" +
+        "--mud-palette-text-primary:#eee;--mud-palette-text-secondary:#bbb;--mud-palette-lines-default:#333;" +
+        "--mud-palette-primary:#8ab4f8;--mud-palette-primary-contrast:#121212}}";
 
     /// <summary>
     /// The site's page of a list (home, section, tag): the site's name and language switcher, the heading and description,
@@ -162,6 +170,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
             html.Append("<link rel=\"alternate\" type=\"").Append(feed.Type).Append("\" title=\"").Append(Encode(feed.Title))
                 .Append("\" href=\"").Append(Encode(feed.Href)).Append("\">");
         html.Append(page.JsonLd);
+        Stylesheets(html, page.Stylesheets);
         if (page.Layout is { } layout) return Arranged(html, page, layout);
         html.Append("<style>").Append(Css).Append(ListCss).Append(page.Photo is null && page.Links is null ? "" : AuthorCss).Append(page.Widgets?.Html(page.SidebarArea) is not null || page.Widgets?.Html(WidgetAreas.HomeAfterList) is not null ? WidgetCss : "").Append("</style></head><body>");
         var text = SiteText.For(page.Culture);
@@ -271,6 +280,13 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         return rows;
     }
 
+    /// <summary>The stylesheets of the posts' displays, before the page's own style, which has the last word.</summary>
+    private static void Stylesheets(StringBuilder html, IReadOnlyList<string> stylesheets)
+    {
+        foreach (var stylesheet in stylesheets)
+            html.Append("<link rel=\"stylesheet\" href=\"").Append(Encode(stylesheet)).Append("\">");
+    }
+
     private static void Links(StringBuilder html, ListPageModel page)
     {
         if (page.Links is not { Count: > 0 } links) return;
@@ -309,7 +325,8 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("<ul class=\"site-list\">");
         foreach (var item in items)
         {
-            html.Append("<li>");
+            // data-mb-page: the stylesheets' measures and colors hold inside it, and a card's columns follow the card's width.
+            html.Append("<li data-mb-page>");
             // Content's list display, rendered by DynamicFields: its values are encoded there.
             if (item.Html is { Length: > 0 } itemHtml) html.Append(itemHtml);
             else
@@ -533,4 +550,7 @@ public sealed class ListPageModel
     public IReadOnlyList<IReadOnlyList<LayoutCell>>? Layout { get; init; }
     /// <summary>The area of the page's sidebar: <c>home.sidebar</c>, <c>section.sidebar</c> or <c>tag.sidebar</c>.</summary>
     public string SidebarArea { get; init; } = WidgetAreas.HomeSidebar;
+
+    /// <summary>What draws the posts' displays (<see cref="SiteOptions.ListStylesheets"/>).</summary>
+    public IReadOnlyList<string> Stylesheets { get; init; } = [];
 }

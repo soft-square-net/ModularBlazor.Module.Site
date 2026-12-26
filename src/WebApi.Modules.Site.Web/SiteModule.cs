@@ -29,6 +29,8 @@ public sealed class SiteModule : IRuntimeModule
             // pages' list display and page size.
             ["Site:Languages"] = "en,ar",
             ["Site:ListDisplay"] = "card",
+            // What draws the spacing, sizes and colors of the posts' list display (empty: none).
+            ["Site:ListStylesheets"] = SiteOptions.DefaultListStylesheets,
             ["Site:ListPageSize"] = "20",
             ["Site:PublicBaseUrl"] = "",
             ["Site:RequestTimeoutSeconds"] = "10",

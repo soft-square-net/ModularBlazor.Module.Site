@@ -42,6 +42,16 @@ public sealed class SiteOptions
     /// <summary>The list display of the posts on the home, section and tag pages (<c>card</c>, <c>teaser</c>, <c>list-item</c>).</summary>
     public string ListDisplay { get; set; } = "card";
 
+    /// <summary>
+    /// The stylesheets of a page that lists posts, separated by commas: what draws the spacing, sizes and colors a list
+    /// display asks for (<c>data-mb-*</c>), as on designed posts. Paths on the site's own host: the page's policy allows no
+    /// other. Empty: none.
+    /// </summary>
+    public string ListStylesheets { get; set; } = DefaultListStylesheets;
+
+    public const string DefaultListStylesheets =
+        "/_content/soft.square.net.UI.MudTail/css/mudtail.min.css,/_content/soft.square.net.UI.MudTail/css/packs/editorial.min.css";
+
     /// <summary>Posts on one page of the home, section and tag pages (1 to 100).</summary>
     public int ListPageSize { get; set; } = 20;
 

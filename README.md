@@ -413,6 +413,15 @@ release. Details: the platform's hosting guide, "Public site stylesheets".
 To check a site, request both default stylesheets on a site host without signing in: each answers `200` with
 `Content-Type: text/css`.
 
+### Stylesheets of list pages
+
+Pages that list posts (home, section, tag, author and post kind pages, and a post laid out by a template) load the same two
+stylesheets (`Site:ListStylesheets`), so a list display's spacing, sizes, colors and columns show there as on a designed
+post. Each list item is a `data-mb-page` of its own: a card's columns follow the width of the card, not of the window. The
+site's own style comes after them and keeps the page's fonts, width and light or dark background; on a dark page it also
+gives the theme's colors dark values. Without the stylesheets (an empty setting, or a host that does not serve them) the
+lists keep the site's plain look.
+
 ### Other settings for designed pages
 
 - `ContentDesigner:SiteBaseUrl`: the site's address, `{tenant}` allowed ([canonical links](#canonical-links)).
@@ -433,6 +442,7 @@ Set them on the Host Modules page.
 | `Site:DefaultCulture` | `en` | The default language without Module.Seo; also the language of error pages when the browser names none |
 | `Site:Languages` | `en,ar` | The site's languages (folders) without Module.Seo |
 | `Site:ListDisplay` | `card` | The display Content renders list items in |
+| `Site:ListStylesheets` | MudTail's core and editorial CSS | The stylesheets of the pages that list posts, comma separated; empty: none. Paths on the site's own host ([below](#stylesheets-of-list-pages)) |
 | `Site:ListPageSize` | `20` | Posts per list page |
 | `Site:CacheSeconds` | `60` | How long an answer is kept at most. `0` turns the cache off |
 | `Site:StampCheckSeconds` | `2` | How often each replica looks for a publication change |
