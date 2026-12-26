@@ -337,14 +337,23 @@ public static partial class PageInjection
 /// <summary>
 /// The site's absolute addresses for one request: on each language's host (Module.Seo's <c>hosts</c>), else the primary
 /// host, else the site's address the request came on (<see cref="SiteRequest.BaseUrl"/>); site-root paths when none is known.
+/// Module.Seo's hosts carry no port: the one of the site's address is kept when it is the same host.
 /// </summary>
 public sealed class SiteUrls(Seo.SiteSettings settings, SiteRequest request)
 {
-    private string Scheme => request.Scheme == "http" ? "http" : "https";
+    /// <summary><c>https://host</c>, with the port of the site's address (<see cref="SiteRequest.BaseUrl"/>) when that is this host.</summary>
+    public static string OnHost(SiteRequest request, string host)
+    {
+        var scheme = request.Scheme == "http" ? "http" : "https";
+        return Uri.TryCreate(request.BaseUrl, UriKind.Absolute, out var site) && !site.IsDefaultPort
+               && string.Equals(site.Host, host, StringComparison.OrdinalIgnoreCase)
+            ? $"{scheme}://{host}:{site.Port}"
+            : $"{scheme}://{host}";
+    }
 
     /// <summary><c>https://host</c> of a language's pages, or the request's site address, or empty.</summary>
     public string Origin(string? language) =>
-        settings.HostOf(language) is { } host ? $"{Scheme}://{host}" : request.BaseUrl ?? "";
+        settings.HostOf(language) is { } host ? OnHost(request, host) : request.BaseUrl ?? "";
 
     /// <summary>The absolute address of an encoded site path (with its query, if any).</summary>
     public string Absolute(string? language, string encodedPath) => Origin(language) + encodedPath;

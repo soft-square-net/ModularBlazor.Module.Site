@@ -361,7 +361,7 @@ foreach (var path in new[] { "/api/storage/public/{**catch-all}", "/api/storage/
 | الإعداد | القيمة الافتراضية | معناه |
 | --- | --- | --- |
 | `Site:ApiBaseUrl` | فارغ | عنوان البوابة للوصول إلى Content وContentDesigner. **مطلوب**: ترد الصفحات بالرمز 503 حتى يُضبط. لا يكون اسم مضيف للموقع |
-| `Site:PublicBaseUrl` | فارغ | العنوان الكامل للموقع في خريطة الموقع وrobots.txt، ويُستبدل فيه `{tenant}`. إذا كان فارغًا فمضيف الطلب إن كان من مضيفي المستأجر، وإلا أول مضيف له |
+| `Site:PublicBaseUrl` | فارغ | العنوان الكامل للموقع في خريطة الموقع وrobots.txt، ومنه منفذ الروابط الكاملة على مضيف Module.Seo الأساسي، ويُستبدل فيه `{tenant}`. إذا كان فارغًا فمضيف الطلب إن كان من مضيفي المستأجر، وإلا أول مضيف له |
 | `Site:ReadersApiUrl` | فارغ | عنوان خدمة Readers. إذا ضُبط أجاب مضيفو الموقع عن `/.well-known/assetlinks.json` و`/.well-known/apple-app-site-association` منها (مع المضيف في `X-Readers-Site` ودون إعادة توجيه)، فتُفتح روابط الموقع في تطبيقاته (الإعداد `Readers:Apps:{tenant}` في Readers). إذا كان فارغًا فكلاهما يردّ 404 |
 | `Site:DefaultCulture` | `en` | اللغة الافتراضية بدون Module.Seo، وهي أيضًا لغة صفحات الخطأ إذا لم يحدد المتصفح لغة |
 | `Site:Languages` | `en,ar` | لغات الموقع (مجلداته) بدون Module.Seo |

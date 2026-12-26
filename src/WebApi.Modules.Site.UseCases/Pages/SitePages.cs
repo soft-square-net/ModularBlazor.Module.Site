@@ -206,7 +206,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var language = settings.LanguageOf(first);
         var target = language is not null ? settings.HostOf(language) : settings.IsSiteHost(host) ? null : settings.PrimaryHost;
         if (target is null || SameHost(target, host)) return null;
-        var location = $"{(request.Scheme == "http" ? "http" : "https")}://{target}/{SiteAddress.Encode(request.Path)}"
+        var location = $"{SiteUrls.OnHost(request, target)}/{SiteAddress.Encode(request.Path)}"
                        + (request.Query is { Length: > 0 } query ? "?" + query : "");
         return new SiteResponse(301, null, "", SiteCaching.Revalidate, Location: location);
     }
