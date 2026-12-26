@@ -734,7 +734,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         JsonObject? ownArticle = null;
         // The tenant's widgets of the post's page (fail open): its sidebar and the list after its body.
         var postWidgets = widgets is null ? null
-            : await widgets.PageAsync(new WidgetsQuery(WidgetsQuery.Post, language, post.PublicId, SectionTerm(post.CategoryId)), ct);
+            : await widgets.PageAsync(new WidgetsQuery(WidgetsQuery.Post, language, post.PublicId, SectionOf(post)), ct);
         var perView = false;
         if (await source.GetViewAsync(post.PublicId, culture, view, ct) is { } designedPage)
         {
@@ -763,12 +763,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
 
         html = PageInjection.LocalizeKeywordLinks(html, settings.TagPrefix, settings.LanguageOf(language));
         var text = SiteText.For(culture);
-        var (shown, written) = await PostCrumbsAsync(post, language, canonical, urls, ct);
+        var (shown, written, section) = await PostCrumbsAsync(post, language, canonical, urls, ct);
+        var category = section is null ? null : await CategoryAsync(post, section, language, written[1].Url!, html, ct);
+        var authors = await AuthorsAsync(post, language, urls, ct);
         // One JSON-LD script in the head, web page and AMP page alike: the designed article, the trail (Home › Section › Post;
         // its section is the article's section) and the publisher with the publication's logo, as one @graph.
         var publisher = PublisherInfo.Of(urls.Origin(null), await seo.ProfileAsync(settings, language, ct), fallbackName: null);
-        html = JsonLdPage.Apply(html, new PostJsonLd(written, shown.Count == 3 ? shown[1].Name : null, post.PublishedAt, publisher, language, ownArticle)
+        html = JsonLdPage.Apply(html, new PostJsonLd(written, category, post.PublishedAt, publisher, language, ownArticle)
         {
+            Authors = authors,
             Concepts = JsonLdConcept.Of(post, language, slug => settings.TagPrefix is null ? null
                 : urls.Absolute(language, ListPath(settings, SiteListKind.Concept, language, slug)))
         });
@@ -804,7 +807,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // the markers become placeholders or go; a page with none takes today's path with nothing added.
         var marked = !amp && AdsMarkers.Has(html);
         if (!amp && ads is not null
-            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionTerm(post.CategoryId), language, marked ? AdsMarkers.Placed(html) : null)
+            && await ads.PageAsync(new AdsPageQuery(post.PublicId, SectionOf(post), language, marked ? AdsMarkers.Placed(html) : null)
                 { Tags = AdsPageQuery.Clean(PageInjection.KeywordTags(html, settings.TagPrefix)) }, ct) is { Page: { } adsPage })
         {
             // Designed pages carry no policy; the site's own page gets GPT's nonce-based one, with a nonce of this response
@@ -812,7 +815,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // max-age=0 and revalidated anyway).
             var nonce = csp is null ? null : AdsInjection.NewNonce();
             // Ads in its videos: the players' ad plan and report, and the viewer's consent answer.
-            if (video) html = VideoAds.Apply(html, SectionTerm(post.CategoryId), language, post.PublicId, canonical);
+            if (video) html = VideoAds.Apply(html, SectionOf(post), language, post.PublicId, canonical);
             html = AdsInjection.Apply(html, adsPage, designed: ownArticle is null, options.CurrentValue.Ads.PluginUrl, nonce);
             if (nonce is not null) csp = AdsInjection.Csp(chooser?.Beacon is { } adsBeacon ? new Uri(adsBeacon) : null, nonce, adsPage.PbsOrigin);
             foreach (var rejected in adsPage.Rejected ?? [])
@@ -857,14 +860,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// Home › Section › Post: the section is the post's category's Taxonomies term, named and addressed as its list in the
     /// language gives it. Without one (or when the list cannot be read) the trail is Home › Post.
     /// </summary>
-    private async Task<(IReadOnlyList<Crumb> Shown, IReadOnlyList<Crumb> Written)> PostCrumbsAsync(SitePost post, string language,
+    private async Task<(IReadOnlyList<Crumb> Shown, IReadOnlyList<Crumb> Written, SiteSubject? Section)> PostCrumbsAsync(SitePost post, string language,
         string canonical, SiteUrls urls, CancellationToken ct)
     {
         var text = SiteText.For(language);
         var home = SiteUrls.Home(language);
         List<Crumb> shown = [new(text.Home, home)];
         List<Crumb> written = [new(text.Home, urls.Absolute(language, home))];
-        if (SectionTerm(post.CategoryId) is { } term)
+        SiteSubject? filedUnder = null;
+        if (SectionOf(post) is { } term)
         {
             try
             {
@@ -874,6 +878,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                     var sectionPath = SiteAddress.Encode($"/{language}/{section.Slug}");
                     shown.Add(new Crumb(section.Name, sectionPath));
                     written.Add(new Crumb(section.Name, urls.Absolute(language, sectionPath)));
+                    filedUnder = section;
                 }
             }
             catch (SiteSourceException e)
@@ -884,8 +889,53 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var title = DefaultTemplate.TitleOf(post);
         shown.Add(new Crumb(title));
         written.Add(new Crumb(title, canonical));
-        return (shown, written);
+        return (shown, written, filedUnder);
     }
+
+    /// <summary>
+    /// The post's section for its JSON-LD. A design may have written the section's name in another of the post's languages;
+    /// those names are read only when it wrote one that is not this page's.
+    /// </summary>
+    private async Task<JsonLdCategory> CategoryAsync(SitePost post, SiteSubject section, string language, string url, string html, CancellationToken ct)
+    {
+        List<string> names = [section.Name];
+        if (html.Contains("\"articleSection\"", StringComparison.Ordinal))
+        {
+            var others = post.Addresses.Select(a => a.Culture).Append(post.OriginalLanguage).OfType<string>()
+                .Where(l => SiteAddress.IsCulture(l) && !l.Equals(language, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxLookups);
+            var found = await Task.WhenAll(others.Select(l => SubjectAsync(l, SiteListKind.Term, SectionOf(post)!, post, ct)));
+            names.AddRange(found.OfType<SiteSubject>().Select(s => s.Name));
+        }
+        return new JsonLdCategory(section.Name, url, section.Description, names);
+    }
+
+    /// <summary>The most authors, or languages of a section's name, one page asks for.</summary>
+    private const int MaxLookups = 5;
+
+    /// <summary>The post's authors for its JSON-LD, each with what their page says of them (nothing more than the name when it cannot be read).</summary>
+    private async Task<IReadOnlyList<JsonLdAuthor>> AuthorsAsync(SitePost post, string language, SiteUrls urls, CancellationToken ct) =>
+        await Task.WhenAll(post.Authors.Select(async (author, i) =>
+        {
+            var profile = author.Slug is { } slug && i < MaxLookups ? await SubjectAsync(language, SiteListKind.Author, slug, post, ct) : null;
+            return new JsonLdAuthor(author.Name, AuthorPath(author, language) is { } path ? urls.Absolute(language, path) : null,
+                profile?.Description, profile?.Image,
+                [.. (profile?.SameAs ?? []).Concat(profile?.Links?.Select(l => l.Url) ?? []).Distinct(StringComparer.Ordinal)]);
+        }));
+
+    /// <summary>What a list is about, without its posts; null when there is none or it cannot be read.</summary>
+    private async Task<SiteSubject?> SubjectAsync(string language, SiteListKind kind, string subject, SitePost post, CancellationToken ct)
+    {
+        try { return (await source.ListAsync(new SiteListQuery(language, kind, subject, PageSize: 1), ct))?.Subject; }
+        catch (SiteSourceException e)
+        {
+            log.LogWarning(e, "The {Kind} {Subject} of post {PublicId} could not be read for its JSON-LD", kind, subject, post.PublicId);
+            return null;
+        }
+    }
+
+    /// <summary>The Taxonomies term of the post's section, as the source names it, else read from its category id.</summary>
+    private static string? SectionOf(SitePost post) => post.CategoryTerm ?? SectionTerm(post.CategoryId);
 
     /// <summary>
     /// The Taxonomies term of a Content category id, as Module.Seo reads it: the number after the last <c>-</c> of

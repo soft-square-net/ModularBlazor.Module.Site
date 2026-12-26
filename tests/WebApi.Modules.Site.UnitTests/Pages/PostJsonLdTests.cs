@@ -279,6 +279,73 @@ public sealed partial class PostJsonLdTests
         Node((await Get("en/news/fourth-line")).Body, "NewsArticle").GetProperty("keywords").GetString().ShouldBe("a, b");
     }
 
+    private void Section(string language, string name) => _source.Lists[(language, SiteListKind.Term, "1")] =
+        Samples.List(language, 1, new SiteSubject("1", name, "local", language == "ar" ? "أخبار المدينة" : null));
+
+    [Theory]
+    [InlineData("NewsArticle")]
+    [InlineData("Recipe")]
+    public async Task EveryKindOfPostIsPartOfItsSectionsPage(string type)
+    {
+        _source.Publish(Arabic() with { CategoryId = "7b0f-1f0000000001", CategoryTerm = "1" });
+        Section("ar", "محليات");
+        _source.Views[("p1", SiteView.Page)] = Design($"{{\"@type\":\"{type}\",\"mainEntityOfPage\":\"x\",\"headline\":\"h\"}}");
+
+        var body = (await Get("ar/news/الخط-الرابع")).Body;
+
+        var work = Node(body, type);
+        work.GetProperty("isPartOf").GetRawText().ShouldBe("{\"@type\":\"CollectionPage\",\"@id\":\"https://news.example/ar/local\"," +
+            "\"url\":\"https://news.example/ar/local\",\"name\":\"محليات\",\"description\":\"أخبار المدينة\"}");
+        work.TryGetProperty("articleSection", out var name).ShouldBe(type == "NewsArticle"); // an article's property only
+        if (type == "NewsArticle") name.GetString().ShouldBe("محليات");
+        Node(body, "BreadcrumbList").GetProperty("itemListElement")[1].GetProperty("name").GetString().ShouldBe("محليات");
+    }
+
+    [Theory]
+    [InlineData("Local", "محليات")]
+    [InlineData("Special", "Special")]
+    public async Task ASectionNamedInAnotherLanguageIsNamedInThePagesAndAnotherOneStays(string written, string expected)
+    {
+        _source.Publish(Arabic() with
+        {
+            CategoryTerm = "1", Addresses = [new("en", "/en/news/fourth-line"), new("ar", "/ar/news/الخط-الرابع")]
+        });
+        Section("ar", "محليات");
+        Section("en", "Local");
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"articleSection\":\"" + written +
+            "\",\"isPartOf\":{\"@type\":\"CreativeWorkSeries\",\"name\":\"s\"}}");
+
+        var article = Node((await Get("ar/news/الخط-الرابع")).Body, "NewsArticle");
+
+        article.GetProperty("articleSection").GetString().ShouldBe(expected);
+        article.GetProperty("isPartOf").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ShouldBe(["s", "محليات"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{\"@type\":\"Person\",\"name\":\"Mona Ali\",\"description\":\"Own words\"}")]
+    [InlineData("[\"Mona Ali\",{\"@type\":\"Person\",\"name\":\"Guest\"}]")]
+    public async Task AuthorsAreWrittenWithWhatTheirPageSays(string? written)
+    {
+        _source.Publish(English() with { Authors = [new SiteAuthor("Mona Ali", "mona-ali"), new SiteAuthor("Desk", null)] });
+        _source.Lists[("en", SiteListKind.Author, "mona-ali")] = Samples.List("en", 1, new SiteSubject("mona-ali", "Mona Ali", "mona-ali", "Covers the city.",
+            "Person", ["https://x.com/mona"], "https://cdn.example/mona.jpg", [new("Website", "https://mona.example"), new("X", "https://x.com/mona")]));
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\"" + (written is null ? "" : ",\"author\":" + written) + "}");
+
+        var author = Node((await Get("en/news/fourth-line")).Body, "NewsArticle").GetProperty("author");
+
+        var people = author.ValueKind == JsonValueKind.Array ? author.EnumerateArray().ToList() : [author];
+        people.Select(p => p.GetProperty("name").GetString()).ShouldBe(written is null ? ["Mona Ali", "Desk"]
+            : written[0] == '[' ? ["Mona Ali", "Guest"] : ["Mona Ali"]);
+        var mona = people[0];
+        mona.GetProperty("@type").GetString().ShouldBe("Person");
+        mona.GetProperty("url").GetString().ShouldBe("https://news.example/en/authors/mona-ali");
+        mona.GetProperty("description").GetString().ShouldBe(written?[0] == '{' ? "Own words" : "Covers the city.");
+        mona.GetProperty("image").GetString().ShouldBe("https://cdn.example/mona.jpg");
+        mona.GetProperty("sameAs").EnumerateArray().Select(s => s.GetString()).ShouldBe(["https://x.com/mona", "https://mona.example"]);
+        if (people.Count > 1) people[1].TryGetProperty("sameAs", out _).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task NothingEmptyIsWritten()
     {

@@ -47,6 +47,9 @@ public sealed record SitePost(string PublicId, string Title, DateTimeOffset Publ
     /// <summary>Content's category of the post (<c>{pressId}-{termId}</c>): its section, for the breadcrumbs.</summary>
     public string? CategoryId { get; init; }
 
+    /// <summary>The Taxonomies term of that category; null when the source does not say (then <see cref="CategoryId"/> is read for it).</summary>
+    public string? CategoryTerm { get; init; }
+
     /// <summary>Who wrote it, as readers may see it; empty when the source does not say.</summary>
     public IReadOnlyList<SiteAuthor> Authors { get; init; } = [];
 

@@ -9,16 +9,19 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 
 /// <summary>What the site knows of a post page that its designed head may not: the section, when the post's version went live, the publisher.</summary>
 /// <param name="Trail">Home › Section › Post with absolute addresses; the last step is the page itself.</param>
-/// <param name="Section">The trail's section name: the article's <c>articleSection</c>, where it has none.</param>
+/// <param name="Category">The post's section: the article's <c>articleSection</c>, and <c>isPartOf</c> the section's page.</param>
 /// <param name="Modified">When the version readers see went live: the article's <c>dateModified</c>, where it has none and the
 /// article's <c>datePublished</c> is not later.</param>
 /// <param name="Publisher">The publication (Module.Seo's profile) as the article's <c>publisher</c>; null: the article keeps its own.</param>
 /// <param name="Language">The page's language: the article's <c>inLanguage</c>, where it has none.</param>
 /// <param name="Article">The article of a page the site writes itself (<see cref="JsonLdPage.Article"/>); used only when the head has none.</param>
-public sealed record PostJsonLd(IReadOnlyList<Crumb> Trail, string? Section, DateTimeOffset? Modified, PublisherInfo? Publisher, string? Language, JsonObject? Article = null)
+public sealed record PostJsonLd(IReadOnlyList<Crumb> Trail, JsonLdCategory? Category, DateTimeOffset? Modified, PublisherInfo? Publisher, string? Language, JsonObject? Article = null)
 {
     /// <summary>The post's concepts, for its <c>keywords</c>, <c>about</c> and <c>mentions</c>; empty: those stay as the head has them.</summary>
     public IReadOnlyList<JsonLdConcept> Concepts { get; init; } = [];
+
+    /// <summary>Who wrote it, for <c>author</c>; empty: that stays as the head has it.</summary>
+    public IReadOnlyList<JsonLdAuthor> Authors { get; init; } = [];
 }
 
 /// <summary>The publisher as the site writes it: an <c>@id</c> every page of the site shares, its name, address, logo and profiles.</summary>
@@ -83,7 +86,11 @@ public static partial class JsonLdPage
             Complete(node, page);
         // The post itself: the article, or the recipe, review... the design says this page is about.
         if ((nodes.FirstOrDefault(IsArticle) ?? nodes.FirstOrDefault(n => n["mainEntityOfPage"] is not null)) is { } work)
+        {
             JsonLdConcepts.Complete(work, page.Concepts);
+            JsonLdRelations.Authors(work, page.Authors);
+            if (page.Category is { } category) JsonLdRelations.Category(work, category);
+        }
         var script = SiteJsonLd.Script(SiteJsonLd.Graph([.. nodes.Select(n => Prune(n, root: true)).OfType<JsonObject>()]));
 
         // The first parsed block's place takes the one script; the other parsed blocks go.
@@ -149,7 +156,7 @@ public static partial class JsonLdPage
 
     private static void Complete(JsonObject article, PostJsonLd page)
     {
-        if (page.Section is { Length: > 0 } section && Empty(article["articleSection"])) article["articleSection"] = section.Trim();
+        if (page.Category is { } category) JsonLdRelations.Section(article, category);
         if (page.Language is { Length: > 0 } language && Empty(article["inLanguage"])) article["inLanguage"] = language;
         if (page.Modified is { } modified && Empty(article["dateModified"])
             && !(article["datePublished"] is JsonValue p && p.TryGetValue<string>(out var published)
@@ -186,7 +193,7 @@ public static partial class JsonLdPage
     public static JsonArray? SameAs(IReadOnlyList<string>? sameAs) =>
         sameAs is { Count: > 0 } ? new JsonArray([.. sameAs.Select(s => (JsonNode)JsonValue.Create(s)!)]) : null;
 
-    private static bool Empty(JsonNode? node) => node switch
+    internal static bool Empty(JsonNode? node) => node switch
     {
         null => true,
         JsonValue value => value.TryGetValue<string>(out var text) && string.IsNullOrWhiteSpace(text),
