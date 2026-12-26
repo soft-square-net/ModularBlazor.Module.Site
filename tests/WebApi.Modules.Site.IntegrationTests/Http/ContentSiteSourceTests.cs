@@ -217,7 +217,7 @@ public sealed class ContentSiteSourceTests
              "authors":[{"name":"منى علي","slug":"mona-ali"},{"name":"Desk","slug":null},{"name":" ","slug":"x"}],
              "concepts":[{"id":"8","slug":"alexandria","labels":[{"language":"ar","name":"الإسكندرية","alternates":["إسكندرية"]},{"language":"en","name":" ","alternates":[]}],
                           "sameAs":["https://www.wikidata.org/wiki/Q87","javascript:alert(1)"],"from":["keywords","about"]},{"id":"9","slug":""}],
-             "categoryId":"press-12","document":{"schemaId":"post.news","content":{},"children":[]},"languages":["en"],"servedLanguages":["ar"],
+             "categoryId":"press-12","categoryTermId":7,"document":{"schemaId":"post.news","content":{},"children":[]},"languages":["en"],"servedLanguages":["ar"],
              "urlPrefix":"news","canonicalPath":"/ar/news/مرحبا","language":"ar","originalLanguage":"en",
              "addresses":[{"culture":"en","path":"/en/news/hello"},{"culture":"ar","path":"/ar/news/مرحبا"}]}}
             """);
@@ -229,6 +229,7 @@ public sealed class ContentSiteSourceTests
         answer.Post!.Language.ShouldBe("ar");
         answer.Post.OriginalLanguage.ShouldBe("en");
         answer.Post.CategoryId.ShouldBe("press-12");
+        answer.Post.CategoryTerm.ShouldBe("7");
         answer.Post.Authors.ShouldBe([new SiteAuthor("منى علي", "mona-ali"), new SiteAuthor("Desk", null)]);
         var concept = answer.Post.Concepts.ShouldHaveSingleItem();
         concept.Slug.ShouldBe("alexandria");
