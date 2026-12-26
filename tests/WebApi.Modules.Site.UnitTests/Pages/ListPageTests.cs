@@ -52,6 +52,34 @@ public sealed partial class ListPageTests
         Golden.Match(golden, page.Body);
     }
 
+    [Fact]
+    public async Task AListPageLoadsWhatDrawsItsCardsBeforeItsOwnStyle()
+    {
+        var page = (await Get("en/politics")).Body;
+
+        var core = page.IndexOf("<link rel=\"stylesheet\" href=\"/_content/soft.square.net.UI.MudTail/css/mudtail.min.css\">", StringComparison.Ordinal);
+        var editorial = page.IndexOf("<link rel=\"stylesheet\" href=\"/_content/soft.square.net.UI.MudTail/css/packs/editorial.min.css\">", StringComparison.Ordinal);
+        core.ShouldBeGreaterThan(0);
+        editorial.ShouldBeGreaterThan(core);
+        page.IndexOf("<style>", StringComparison.Ordinal).ShouldBeGreaterThan(editorial); // the page's own style wins
+        // The colors and measures of a display hold only inside a data-mb-page.
+        Regex.Count(page, "<li data-mb-page>").ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData(" /css/a.css , /css/b.css?x=1&y=2 ,", 2)]
+    public async Task TheStylesheetsAreASetting(string setting, int count)
+    {
+        var page = (await Samples.Pages(_source, seo: _seo, options: new SiteOptions { CacheSeconds = 0, ListStylesheets = setting })
+            .GetAsync(new SiteRequest("en/politics", null, BaseUrl: "https://news.example") { Host = "news.example" },
+                TestContext.Current.CancellationToken)).Body;
+
+        Regex.Count(page, "rel=\"stylesheet\"").ShouldBe(count);
+        page.Contains("href=\"/css/b.css?x=1&amp;y=2\"", StringComparison.Ordinal).ShouldBe(count == 2);
+        page.ShouldNotContain("UI.MudTail/css");
+    }
+
     private static readonly SiteSubject Mona = new("mona-ali", "Mona Ali", "mona-ali", "Writes about cities.", "Person",
         ["https://example.org/mona"], "https://api.example.com/mona.jpg", [new SiteProfileLink("Website", "https://example.org/mona")]);
 

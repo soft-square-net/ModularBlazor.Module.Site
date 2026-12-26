@@ -507,6 +507,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             Widgets = listWidgets,
             Layout = layout is null ? null : await ArrangeAsync(layout, language, page, pageSize, display, list.Items, ct),
             SidebarArea = widgetArea,
+            Stylesheets = ListStylesheets(),
             Photo = kind == SiteListKind.Author ? list.Subject?.Image : null,
             Links = kind == SiteListKind.Author ? list.Subject?.Links : null
         };
@@ -574,6 +575,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     }
 
     private const int DefaultPosts = 6;
+
+    private string[] ListStylesheets() =>
+        (options.CurrentValue.ListStylesheets ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private string ListDisplay() =>
         options.CurrentValue.ListDisplay is { } display && !string.IsNullOrWhiteSpace(display) ? display.Trim() : "card";
@@ -755,7 +759,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // The tenant's template of posts without a design (fail open: the built-in page). The AMP page keeps one column.
             var layout = amp || templates is null ? null : await templates.PageAsync(TemplateKinds.Post, language, ct);
             var rows = layout is null ? null : await ArrangeAsync(layout, language, 1, 0, ListDisplay(), [], ct, exclude: post.PublicId);
-            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets, rows);
+            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets, rows, ListStylesheets());
             csp = amp ? DefaultTemplate.AmpCsp
                 // A template's lists have pictures, as on the list pages.
                 : chooser is null ? rows is null ? DefaultTemplate.PageCsp : DefaultTemplate.ListCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
