@@ -477,6 +477,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         };
         var listWidgets = widgets is null || kind is SiteListKind.Author or SiteListKind.PostKind ? null
             : await widgets.PageAsync(new WidgetsQuery(widgetKind, language, Section: kind == SiteListKind.Term ? list.Subject?.Id : null), ct);
+        // The home page in each language (page 1 only); sections and tags list other posts in each language.
+        List<Alternate>? homeAlternates = kind == SiteListKind.All && page == 1 && settings.Languages.Count > 1
+            ? [.. settings.Languages.Select(l => new Alternate(l, urls.Absolute(l, SiteUrls.Home(l)))),
+                new Alternate(Alternate.Default, urls.Absolute(null, "/"))]
+            : null;
         var model = new ListPageModel
         {
             Culture = language,
@@ -492,20 +497,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             Previous = page > 1 ? path + PageQuery(page - 1) : null,
             Next = page < list.Pages ? path + PageQuery(page + 1) : null,
             Breadcrumbs = crumbs,
-            // The home page in each language (page 1 only); sections and tags list other posts in each language.
-            Alternates = kind == SiteListKind.All && page == 1 && settings.Languages.Count > 1
-                ? [.. settings.Languages.Select(l => new Alternate(l, urls.Absolute(l, SiteUrls.Home(l)))),
-                    new Alternate(Alternate.Default, urls.Absolute(null, "/"))]
-                : null,
+            Alternates = homeAlternates,
             Feeds = settings.Seo == SeoState.Active && kind is not (SiteListKind.Author or SiteListKind.PostKind)
                 ? [new FeedLink(FeedLink.Rss, (name ?? siteName) + " – RSS", feedPath + "/feed.xml"),
                     new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
                 : [],
             JsonLd = SiteJsonLd.Script(jsonLd),
-            SiteName = siteName,
-            HomeHref = homePath,
+            Frame = await FrameAsync(request, settings, language, homeAlternates, ct, path),
             Widgets = listWidgets,
-            Layout = layout is null ? null : await ArrangeAsync(layout, language, page, pageSize, display, list.Items, ct),
+            Layout = layout is null ? null : await ArrangeAsync(layout, settings, language, page, pageSize, display, list.Items, ct),
             SidebarArea = widgetArea,
             Stylesheets = ListStylesheets(),
             Photo = kind == SiteListKind.Author ? list.Subject?.Image : null,
@@ -525,7 +525,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// skips what an earlier region showed, and the main list drops (on its first page) what was shown above it. Page 2
     /// and later keep the main list and the sidebar areas only.
     /// </summary>
-    private async Task<IReadOnlyList<IReadOnlyList<LayoutCell>>> ArrangeAsync(PageLayout layout, string language, int page,
+    private async Task<IReadOnlyList<IReadOnlyList<LayoutCell>>> ArrangeAsync(PageLayout layout, SiteSettings settings, string language, int page,
         int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct, string? exclude = null)
     {
         // On a post page the main region is the article: it has no list, and no other list repeats the post.
@@ -537,10 +537,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // Ask for enough to make up for what earlier regions may have taken.
         var asked = new Dictionary<LayoutRegion, Task<SiteList?>>(ReferenceEqualityComparer.Instance);
         var before = exclude is null ? 0 : 1;
+        // A block also makes up for a neighbor that picks first, and looks further for a picture.
+        var neighbors = ListBlocks.PictureReach + rows.SelectMany(r => r.Regions).Where(r => r.Block is not null).Select(r => r.Limit ?? DefaultPosts).DefaultIfEmpty().Max() * 3;
         foreach (var region in rows.SelectMany(r => r.Regions))
         {
             if (region.Type == RegionTypes.Main) before += pageSize;
-            if (region.Type != RegionTypes.Posts || QueryOf(region, language, display, before) is not { } query) continue;
+            if (region.Type != RegionTypes.Posts || QueryOf(region, language, display, before + (region.Block is null ? 0 : neighbors)) is not { } query) continue;
             asked[region] = templates!.ListAsync(source, query, ct);
             before += region.Limit ?? DefaultPosts;
         }
@@ -551,10 +553,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var arranged = new List<IReadOnlyList<LayoutCell>>();
         foreach (var (total, regions) in rows)
         {
-            var cells = new List<LayoutCell>();
-            foreach (var region in regions)
+            var filled = new Dictionary<LayoutRegion, LayoutCell>(ReferenceEqualityComparer.Instance);
+            // A block that opens with a large story picks before its neighbors: the newest story leads, wherever its column is.
+            foreach (var region in regions.OrderBy(r => r.Block switch { ListBlocks.Lead => 0, ListBlocks.Feature or ListBlocks.Digest => 1, _ => 2 }))
             {
                 IReadOnlyList<SiteListEntry> items = [];
+                string? more = null;
                 if (region.Type == RegionTypes.Main)
                 {
                     items = page == 1 ? [.. mainItems.Where(i => !shown.Contains(i.PublicId))] : mainItems;
@@ -563,18 +567,43 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 {
                     if (!asked.TryGetValue(region, out var task) || await task is not { } found
                         || (region.Source is "term" or "concept" && found.Subject is null)) continue;
-                    items = [.. found.Items.Where(i => !shown.Contains(i.PublicId)).Take(region.Limit ?? DefaultPosts)];
+                    var limit = region.Limit ?? DefaultPosts;
+                    var fresh = found.Items.Where(i => !shown.Contains(i.PublicId));
+                    // A section's block that would stand half empty shows again what the page had already.
+                    if (region.Block is not null && region.Source != "latest") fresh = fresh.Concat(found.Items.Where(i => shown.Contains(i.PublicId)));
+                    items = [.. ListBlocks.Order(region.Block, fresh, limit).Take(limit)];
                     if (items.Count == 0) continue;
+                    if (region.Block is not null && found.Subject is { } subject)
+                        more = ListPath(settings, region.Source == "term" ? SiteListKind.Term : SiteListKind.Concept, language, subject.Slug);
                 }
                 shown.UnionWith(items.Select(i => i.PublicId));
-                cells.Add(new LayoutCell(region, items));
+                filled[region] = new LayoutCell(region, items, more);
             }
+            var cells = regions.Where(filled.ContainsKey).Select(r => filled[r]).ToList();
             if (cells.Count > 0) arranged.Add(Widen(cells, total));
         }
         return arranged;
     }
 
     private const int DefaultPosts = 6;
+
+    /// <summary>
+    /// The site's header and footer in a language: named as the publication profile names it, else as the home page is titled,
+    /// else after the tenant or the host.
+    /// </summary>
+    private async Task<SiteFrame> FrameAsync(SiteRequest request, SiteSettings settings, string language, IReadOnlyList<Alternate>? alternates,
+        CancellationToken ct, string? current = null)
+    {
+        // The site has no menu of its own yet: the sections the home page shows are its menu, in their order and with their titles.
+        var sections = templates is null ? null : (await templates.PageAsync(TemplateKinds.Home, language, ct))?.Rows.SelectMany(r => r)
+            .Where(r => r is { Type: RegionTypes.Posts, Source: "term", Title: not null, Value: not (null or "." or "..") }).DistinctBy(r => r.Value)
+            .Select(r => new Crumb(r.Title!, ListPath(settings, SiteListKind.Term, language, r.Value))).ToList();
+        var name = (await seo.ProfileAsync(settings, language, ct))?.Name;
+        if (string.IsNullOrWhiteSpace(name)) name = (await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct))?.Title;
+        var home = SiteUrls.Home(language);
+        return new SiteFrame(name ?? request.SiteName ?? request.Host ?? "", home, language, alternates,
+            settings.Seo == SeoState.Active ? home + "feed.xml" : null, sections, current);
+    }
 
     private string[] ListStylesheets() =>
         (options.CurrentValue.ListStylesheets ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -628,7 +657,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                 var post = resolution.Post ?? await source.GetPostAsync(publicId, lang ?? resolution.Culture, ct);
                 // Taken down between the two answers.
                 if (post is null) return NotFound(request, lang);
-                return await RenderAsync(post, path, request.Device, settings, urls, ct);
+                return await RenderAsync(request, post, path, request.Device, settings, urls, ct);
             default:
                 return NotFound(request, lang);
         }
@@ -705,7 +734,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             case SiteAddressStatus.Found when resolution.PublicId is { } id:
                 var post = resolution.Post ?? await source.GetPostAsync(id, lang ?? resolution.Culture, ct);
                 if (post is null) return NotFound(request, lang);
-                return await RenderAsync(post, path, SiteView.Amp, settings, urls, ct);
+                return await RenderAsync(request, post, path, SiteView.Amp, settings, urls, ct);
             default:
                 return NotFound(request, lang);
         }
@@ -716,7 +745,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// breadcrumbs, without the <c>amphtml</c> link while AMP is off, and with <c>noindex</c> and the ribbon while the
     /// site may not be indexed.
     /// </summary>
-    private async Task<SiteResponse> RenderAsync(SitePost post, string path, SiteView view, SiteSettings settings, SiteUrls urls,
+    private async Task<SiteResponse> RenderAsync(SiteRequest request, SitePost post, string path, SiteView view, SiteSettings settings, SiteUrls urls,
         CancellationToken ct)
     {
         var culture = CultureOf(post);
@@ -733,6 +762,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var ampLink = !amp && settings.Amp && SiteAddress.IsSitePath(post.CanonicalPath)
             ? urls.Absolute(language, "/" + SiteAddress.Amp + SiteAddress.Encode(post.CanonicalPath!))
             : null;
+        // The site's header, footer and theme; a design may be made to stand without them (Site:PostFrame).
+        var alternates = Alternates(post, urls);
+        var frame = amp || !options.CurrentValue.PostFrame ? null : await FrameAsync(request, settings, language, alternates, ct);
         string html;
         string? csp = null;
         JsonObject? ownArticle = null;
@@ -758,8 +790,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             ownArticle = JsonLdPage.Article(post, DefaultTemplate.TitleOf(post), canonical, culture, to => urls.Absolute(language, to));
             // The tenant's template of posts without a design (fail open: the built-in page). The AMP page keeps one column.
             var layout = amp || templates is null ? null : await templates.PageAsync(TemplateKinds.Post, language, ct);
-            var rows = layout is null ? null : await ArrangeAsync(layout, language, 1, 0, ListDisplay(), [], ct, exclude: post.PublicId);
-            html = template.Post(post, culture, amp, canonical, ampLink, Alternates(post, urls), postWidgets, rows, ListStylesheets());
+            var rows = layout is null ? null : await ArrangeAsync(layout, settings, language, 1, 0, ListDisplay(), [], ct, exclude: post.PublicId);
+            html = template.Post(post, culture, amp, canonical, ampLink, alternates, postWidgets, rows, ListStylesheets(), framed: frame is not null);
             csp = amp ? DefaultTemplate.AmpCsp
                 // A template's lists have pictures, as on the list pages.
                 : chooser is null ? rows is null ? DefaultTemplate.PageCsp : DefaultTemplate.ListCsp : FormatScript.PageCsp(chooser.Beacon is { } beacon ? new Uri(beacon) : null);
@@ -783,6 +815,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
         // A match report shows its match and a link to the tournament (fail open: the page is as it was without the module).
         if (!amp && await MatchCardAsync(post, language, ct) is { Length: > 0 } matchCard) html = PageInjection.AtBodyStart(html, matchCard);
+        if (frame is not null) html = PageInjection.AtBodyStart(PageInjection.InHead(html, SiteFrame.Style), frame.Header());
         if (!settings.Indexable)
         {
             html = PageInjection.InHead(html, PageInjection.NoIndexMeta);
@@ -806,6 +839,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             // The design's widget-area markers get their areas' widgets, or go (no widgets, the module down: the page stays valid).
             html = WidgetMarkers.Apply(html, postWidgets, amp);
         }
+        if (frame is not null) html = PageInjection.AtBodyEnd(html, frame.Footer());
         // Display ads last, on the web page only; without them (no Ads Server, ads off, a failure) the page is unchanged.
         // A designed page may hold ad markers (the design's Ad slot blocks): the Ads Server is asked for those slots too, and
         // the markers become placeholders or go; a page with none takes today's path with nothing added.
@@ -1044,7 +1078,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // The language in its own letters and no trailing slash: /EN/tournaments/ → /en/tournaments.
         if (segments[0] != language || trailing)
             return Redirect(SiteAddress.Encode("/" + string.Join('/', new[] { language }.Concat(segments[1..]))) + PageQuery(request.Page));
-        SiteResponse Page(string html) => new(200, SiteResponse.Html, html, SiteCaching.Revalidate, ContentSecurityPolicy: TournamentPages.Csp, VariesByLanguage: true);
+        var frame = await FrameAsync(request, settings, language, null, ct);
+        SiteResponse Page(string html) => new(200, SiteResponse.Html, frame.Around(html), SiteCaching.Revalidate, ContentSecurityPolicy: TournamentPages.Csp, VariesByLanguage: true);
 
         switch (rest)
         {
@@ -1111,6 +1146,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var section = answer.Section ?? (o.Titles.TryGetValue(language, out var title) ? title : o.Titles.TryGetValue("en", out var english) ? english : o.Prefix);
         var requestPath = folder + (path.Length > 0 ? "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString)) : "");
         var html = ModulePages.ModulePageHtml.Render(language, answer, section, SiteUrls.Home(language), folder, requestPath, request.BaseUrl);
+        html = (await FrameAsync(request, settings, language, null, ct)).Around(html);
         return new SiteResponse(200, SiteResponse.Html, html, SiteCaching.Revalidate, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
             VariesByLanguage: true, NoIndex: answer.NoIndex);
     }
@@ -1137,6 +1173,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             var section = answer.Section ?? (o.Titles.TryGetValue(language, out var title) ? title : o.Titles.TryGetValue("en", out var english) ? english : o.Prefix);
             var requestPath = folder + "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString));
             var html = ModulePages.ModulePageHtml.Render(language, answer, section, SiteUrls.Home(language), folder, requestPath, request.BaseUrl);
+            html = (await FrameAsync(request, settings, language, null, ct)).Around(html);
             return new SiteResponse(answer.Status, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
                 VariesByLanguage: true, NoIndex: true);
         }

@@ -55,11 +55,11 @@
   /* The variant holds the post alone; the page also has a trail, ads and the related posts, which stay. A designed page's
      post is an <article> right in the body: it is replaced where it is, and what is around it is not touched (an ad's frame
      that moves loads again). In the site's own page the post is laid out with the rest by that page's styles: the body is
-     replaced, and the staging note, the trail and the related posts are put back. */
+     replaced, and the staging note, the site's header and footer, the trail and the related posts are put back. */
   function place(v) {
     var old = d.body, css = "link[rel=stylesheet],style", post = old.querySelector("body>article"),
-      related = old.querySelector(".mud-widget-related"), body = d.importNode(v.body, true);
-    if (!post) d.head.querySelectorAll(css).forEach(function (n) { n.remove(); });
+      related = old.querySelector(".mud-widget-related"), foot = old.querySelector(".site-foot"), body = d.importNode(v.body, true);
+    if (!post) d.head.querySelectorAll(css).forEach(function (n) { if (n.className !== "site-frame") n.remove(); });
     v.head.querySelectorAll(css).forEach(function (n) {
       if (!n.href || !d.head.querySelector('link[href="' + n.getAttribute("href") + '"]')) d.head.appendChild(d.importNode(n, true));
     });
@@ -67,8 +67,9 @@
       if (post.contains(related)) post.after(related); /* the design had placed it in the post */
       post.replaceWith.apply(post, Array.from(body.childNodes));
     } else {
-      body.prepend.apply(body, Array.from(old.querySelectorAll(".site-staging,.site-crumbs")));
+      body.prepend.apply(body, Array.from(old.querySelectorAll(".site-staging,.site-head,.site-crumbs")));
       if (related) body.append(related);
+      if (foot) body.append(foot);
       old.replaceWith(body);
     }
   }

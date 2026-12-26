@@ -22,6 +22,12 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>The label of the language switcher.</summary>
     public string Languages { get; init; } = "";
 
+    /// <summary>The label of the footer's links.</summary>
+    public string SiteLinks { get; init; } = "";
+
+    /// <summary>The label of the header's menu.</summary>
+    public string Sections { get; init; } = "";
+
     /// <summary>The label of the sidebar's landmark.</summary>
     public string Sidebar { get; init; } = "";
 
@@ -42,7 +48,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "Temporarily unavailable", "Please try again in a moment.")
     {
         Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
-        Pages = "Pages", Languages = "Languages", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
+        Pages = "Pages", Languages = "Languages", SiteLinks = "Site links", Sections = "Sections", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
         By = "By"
     };
 
@@ -52,7 +58,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.")
     {
         Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
-        Pages = "الصفحات", Languages = "اللغات", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
+        Pages = "الصفحات", Languages = "اللغات", SiteLinks = "روابط الموقع", Sections = "الأقسام", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
         By = "بقلم", Comma = "، "
     };
 

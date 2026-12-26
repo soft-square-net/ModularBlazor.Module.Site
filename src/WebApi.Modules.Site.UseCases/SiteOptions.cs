@@ -52,6 +52,12 @@ public sealed class SiteOptions
     public const string DefaultListStylesheets =
         "/_content/soft.square.net.UI.MudTail/css/mudtail.min.css,/_content/soft.square.net.UI.MudTail/css/packs/editorial.min.css";
 
+    /// <summary>
+    /// Post pages, designed ones included, have the site's header, footer and dark colors, as its lists do. Off: a design stands
+    /// as it was drawn, for a tenant whose designs hold their own.
+    /// </summary>
+    public bool PostFrame { get; set; } = true;
+
     /// <summary>Posts on one page of the home, section and tag pages (1 to 100).</summary>
     public int ListPageSize { get; set; } = 20;
 

@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.Modules.Site.UseCases;
 using soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 using soft.square.net.WebApi.Modules.Site.UseCases.Sources;
 
@@ -52,11 +53,40 @@ public sealed class PostPageTests
 
         var page = await Get("news/a-headline");
 
-        // As the renderer wrote it, with the breadcrumbs after <body>.
-        page.Body.ShouldStartWith("<!doctype html><html><body><nav class=\"site-crumbs\" aria-label=\"مسار التنقل\"");
-        page.Body.ShouldEndWith("</nav>designed</body></html>");
+        // As the renderer wrote it, between the site's header and breadcrumbs and its footer.
+        page.Body.ShouldContain("<body><header class=\"site-head\">");
+        page.Body.ShouldContain("</header><nav class=\"site-crumbs\" aria-label=\"مسار التنقل\"");
+        page.Body.ShouldContain("</nav>designed<footer class=\"site-foot\">");
+        page.Body.ShouldEndWith("</footer></body></html>");
         page.ContentSecurityPolicy.ShouldBeNull();
         _source.Calls.ShouldContain("Page p1 ar");
+    }
+
+    [Fact]
+    public async Task WithTheFrameOffADesignStandsAsItWasDrawn()
+    {
+        _source.Publish(Samples.Post(language: "ar"));
+        _source.Views[("p1", SiteView.Page)] = "<!doctype html><html><body>designed</body></html>";
+
+        var page = await Samples.Pages(_source, _state, new SiteOptions { CacheSeconds = 0, PostFrame = false }, seo: _seo)
+            .GetAsync(new SiteRequest("news/a-headline", BaseUrl: "https://news.example"), TestContext.Current.CancellationToken);
+
+        page.Body.ShouldContain("<body><nav class=\"site-crumbs\"");
+        page.Body.ShouldEndWith("</nav>designed</body></html>");
+        page.Body.ShouldNotContain("site-head");
+    }
+
+    [Fact]
+    public async Task TheAmpPageHasNoFrame()
+    {
+        _seo.Settings = Samples.SeoSettings(amp: true);
+        _source.Publish(Samples.Post(path: "/en/news/a-headline", language: "en"));
+
+        var page = await Get("amp/en/news/a-headline");
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldNotContain("site-head");
+        page.Body.ShouldNotContain("site-foot");
     }
 
     [Fact]

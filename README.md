@@ -39,6 +39,16 @@ per page).
 - **Head values** (title, description, `noindex` of a thin tag) come from Module.Seo's `head.json`. Without Seo, or
   when it fails, the site writes `{name} – Page N – {site name}`.
 - **Every page of a list is its own canonical**, with the page number in its title and `rel="prev"`/`rel="next"` links.
+- **One header, footer and theme on every page** (`SiteFrame`): lists, posts (designed ones too), tournament and module pages.
+  The header has the site's name (the publication profile's, else the home page's title), the page's other languages, and a
+  menu of the sections the home template shows as titled `posts` regions of a `term`. The colors follow the reader's light or
+  dark setting. AMP pages and a post's reader formats have none; `Site:PostFrame` = `false` leaves it off post pages, for
+  designs that hold their own header.
+- **Blocks:** a list region of a template may have a `block`: `lead`, `list`, `digest`, `cards`, `feature`, `carousel` or
+  `reel` (Module.SiteTemplates' README says what each shows). The site draws them from each post's title, summary, date and
+  lead picture, in the crop the block needs, not from its display, and without a script. A `lead`, `feature` or `digest`
+  opens with the newest story that has a picture (within the next 12) and picks before its neighbors in the row. A
+  section's block with too few new posts shows again what the page already had.
 - **Breadcrumbs** on list pages and on every post page, designed or default: shown (a `nav` after `<body>`) and as
   `BreadcrumbList` JSON-LD. A post's trail is Home › its section (from its category) › the post. The section is also
   written as `articleSection` into each article of a designed page's JSON-LD that has none.
@@ -443,6 +453,7 @@ Set them on the Host Modules page.
 | `Site:Languages` | `en,ar` | The site's languages (folders) without Module.Seo |
 | `Site:ListDisplay` | `card` | The display Content renders list items in |
 | `Site:ListStylesheets` | MudTail's core and editorial CSS | The stylesheets of the pages that list posts, comma separated; empty: none. Paths on the site's own host ([below](#stylesheets-of-list-pages)) |
+| `Site:PostFrame` | `true` | Post pages have the site's header, footer and dark colors |
 | `Site:ListPageSize` | `20` | Posts per list page |
 | `Site:CacheSeconds` | `60` | How long an answer is kept at most. `0` turns the cache off |
 | `Site:StampCheckSeconds` | `2` | How often each replica looks for a publication change |

@@ -31,6 +31,8 @@ public sealed class SiteModule : IRuntimeModule
             ["Site:ListDisplay"] = "card",
             // What draws the spacing, sizes and colors of the posts' list display (empty: none).
             ["Site:ListStylesheets"] = SiteOptions.DefaultListStylesheets,
+            // The site's header, footer and dark colors on post pages too.
+            ["Site:PostFrame"] = "true",
             ["Site:ListPageSize"] = "20",
             ["Site:PublicBaseUrl"] = "",
             ["Site:RequestTimeoutSeconds"] = "10",

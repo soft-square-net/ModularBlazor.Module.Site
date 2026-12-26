@@ -76,10 +76,10 @@ public sealed class FormatPageTests
         _source.Views[("p1", SiteView.Amp)] = "<!doctype html><html amp><head></head><body>amp</body></html>";
 
         var page = await Get("en/news/a-headline");
-        // The AMP link, then after the breadcrumbs' JSON-LD, before </head>.
+        // The AMP link, then after the breadcrumbs' JSON-LD, and the site's style, before </head>.
         page.Body.ShouldStartWith("<!doctype html><html><head><title>d</title><link rel=\"amphtml\" href=\"https://news.example/amp/en/news/a-headline\"><script type=\"application/ld+json\">");
-        page.Body.ShouldContain("</script><script type=\"application/json\" id=\"site-formats\">");
-        page.Body.ShouldEndWith("</nav>designed</body></html>");
+        page.Body.ShouldContain("</style><script type=\"application/json\" id=\"site-formats\">");
+        page.Body.ShouldContain("</nav>designed<footer class=\"site-foot\">");
         page.ContentSecurityPolicy.ShouldBeNull();
 
         var amp = await Get("amp/en/news/a-headline");
