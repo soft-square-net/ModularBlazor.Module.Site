@@ -767,7 +767,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // One JSON-LD script in the head, web page and AMP page alike: the designed article, the trail (Home › Section › Post;
         // its section is the article's section) and the publisher with the publication's logo, as one @graph.
         var publisher = PublisherInfo.Of(urls.Origin(null), await seo.ProfileAsync(settings, language, ct), fallbackName: null);
-        html = JsonLdPage.Apply(html, new PostJsonLd(written, shown.Count == 3 ? shown[1].Name : null, post.PublishedAt, publisher, language, ownArticle));
+        html = JsonLdPage.Apply(html, new PostJsonLd(written, shown.Count == 3 ? shown[1].Name : null, post.PublishedAt, publisher, language, ownArticle)
+        {
+            Concepts = JsonLdConcept.Of(post, language, slug => settings.TagPrefix is null ? null
+                : urls.Absolute(language, ListPath(settings, SiteListKind.Concept, language, slug)))
+        });
         // AMP pages allow no inline style: no visible trail or ribbon there.
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
         // A match report shows its match and a link to the tournament (fail open: the page is as it was without the module).

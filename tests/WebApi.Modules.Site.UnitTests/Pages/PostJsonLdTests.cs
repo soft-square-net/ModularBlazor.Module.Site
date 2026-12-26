@@ -214,6 +214,71 @@ public sealed partial class PostJsonLdTests
         page.Body.IndexOf("application/ld+json", StringComparison.Ordinal).ShouldBeLessThan(page.Body.IndexOf("</head>", StringComparison.Ordinal));
     }
 
+    private static readonly SiteConcept Alexandria = new("alexandria",
+        [new("en", "Alexandria", ["Alex"]), new("ar", "الإسكندرية", ["إسكندرية"])], ["https://www.wikidata.org/wiki/Q87"], ["keywords", "about"]);
+
+    private static readonly SiteConcept Fishing = new("fishing", [new("en", "Fishing", []), new("ar", "صيد الأسماك", [])], [], ["keywords"]);
+
+    private void WithConcepts(SitePost post, params SiteConcept[] concepts) => _source.Publish(post with { Concepts = concepts });
+
+    [Theory]
+    [InlineData("NewsArticle")]
+    [InlineData("Recipe")]
+    public async Task ADesignWithoutKeywordsGetsThePostsConceptsWhole(string type)
+    {
+        WithConcepts(Arabic(), Alexandria, Fishing);
+        var design = Design($"{{\"@type\":\"{type}\",\"mainEntityOfPage\":{{\"@type\":\"WebPage\",\"@id\":\"x\"}},\"headline\":\"h\"}}");
+        _source.Views[("p1", SiteView.Page)] = design;
+        _source.Views[("p1", SiteView.Amp)] = design;
+
+        foreach (var path in new[] { "ar/news/الخط-الرابع", "amp/ar/news/الخط-الرابع" })
+        {
+            var work = Node((await Get(path)).Body, type);
+
+            work.GetProperty("keywords").GetRawText().ShouldBe(
+                "[{\"@type\":\"DefinedTerm\",\"name\":\"الإسكندرية\",\"alternateName\":[\"إسكندرية\"],\"url\":\"https://news.example/ar/tags/alexandria\"," +
+                "\"sameAs\":[\"https://www.wikidata.org/wiki/Q87\"]}," +
+                "{\"@type\":\"DefinedTerm\",\"name\":\"صيد الأسماك\",\"url\":\"https://news.example/ar/tags/fishing\"}]");
+            work.GetProperty("about").GetProperty("@type").GetString().ShouldBe("Thing");
+            work.GetProperty("about").GetProperty("name").GetString().ShouldBe("الإسكندرية");
+            work.TryGetProperty("mentions", out _).ShouldBeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData("[\"Local\",\"Alexandria\"]")]
+    [InlineData("\"Local, alex\"")]
+    public async Task NamesTheDesignWroteBecomeTheirConceptsAndTheRestStays(string keywords)
+    {
+        WithConcepts(English(), Alexandria, Fishing);
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"keywords\":" + keywords +
+            ",\"about\":[{\"@type\":\"City\",\"name\":\"Alexandria\",\"url\":\"https://own.example/\"}]}");
+
+        var article = Node((await Get("en/news/fourth-line")).Body, "NewsArticle");
+
+        var words = article.GetProperty("keywords").EnumerateArray().ToList();
+        words.Count.ShouldBe(3);
+        words[0].GetString().ShouldBe("Local");
+        words[1].GetProperty("name").GetString().ShouldBe("Alexandria");
+        words[2].GetProperty("name").GetString().ShouldBe("Fishing");
+        // The design's own object keeps its type and address, and gets what it lacks.
+        var about = article.GetProperty("about").EnumerateArray().ShouldHaveSingleItem();
+        about.GetProperty("@type").GetString().ShouldBe("City");
+        about.GetProperty("url").GetString().ShouldBe("https://own.example/");
+        about.GetProperty("sameAs")[0].GetString().ShouldBe("https://www.wikidata.org/wiki/Q87");
+    }
+
+    [Fact]
+    public async Task ThePlainPageNamesItsKeywordsAndWithoutConceptsTheDesignsStay()
+    {
+        WithConcepts(English(), Fishing);
+        Node((await Get("en/news/fourth-line")).Body, "Article").GetProperty("keywords")[0].GetProperty("@type").GetString().ShouldBe("DefinedTerm");
+
+        English();
+        _source.Views[("p1", SiteView.Page)] = Design("{\"@type\":\"NewsArticle\",\"headline\":\"h\",\"keywords\":\"a, b\"}");
+        Node((await Get("en/news/fourth-line")).Body, "NewsArticle").GetProperty("keywords").GetString().ShouldBe("a, b");
+    }
+
     [Fact]
     public async Task NothingEmptyIsWritten()
     {

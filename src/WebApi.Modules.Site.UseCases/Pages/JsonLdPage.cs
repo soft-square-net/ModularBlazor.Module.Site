@@ -15,7 +15,11 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 /// <param name="Publisher">The publication (Module.Seo's profile) as the article's <c>publisher</c>; null: the article keeps its own.</param>
 /// <param name="Language">The page's language: the article's <c>inLanguage</c>, where it has none.</param>
 /// <param name="Article">The article of a page the site writes itself (<see cref="JsonLdPage.Article"/>); used only when the head has none.</param>
-public sealed record PostJsonLd(IReadOnlyList<Crumb> Trail, string? Section, DateTimeOffset? Modified, PublisherInfo? Publisher, string? Language, JsonObject? Article = null);
+public sealed record PostJsonLd(IReadOnlyList<Crumb> Trail, string? Section, DateTimeOffset? Modified, PublisherInfo? Publisher, string? Language, JsonObject? Article = null)
+{
+    /// <summary>The post's concepts, for its <c>keywords</c>, <c>about</c> and <c>mentions</c>; empty: those stay as the head has them.</summary>
+    public IReadOnlyList<JsonLdConcept> Concepts { get; init; } = [];
+}
 
 /// <summary>The publisher as the site writes it: an <c>@id</c> every page of the site shares, its name, address, logo and profiles.</summary>
 public sealed record PublisherInfo(string Id, string Url, string? Name, string? AlternateName = null, SeoImage? Logo = null,
@@ -48,6 +52,7 @@ public sealed record PublisherInfo(string Id, string Url, string? Name, string? 
 /// <item>A block that does not parse is left as it was; a trail the page already has is not written twice.</item>
 /// <item>Values the article has are never replaced: the site only fills what is missing (its publisher's logo, <c>url</c>,
 /// <c>sameAs</c>; <c>dateModified</c>; <c>articleSection</c>; <c>inLanguage</c>).</item>
+/// <item>The post's concepts are written whole (<see cref="JsonLdConcepts"/>), on a recipe or a review as on an article.</item>
 /// <item>No <c>null</c>, empty string, empty list or empty object is written.</item>
 /// <item>Letters (Arabic) are written as they are; <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c> and the line separators U+2028 and
 /// U+2029 are escaped (<see cref="SiteJsonLd.Script"/>), so no value can end the script.</item>
@@ -76,6 +81,9 @@ public static partial class JsonLdPage
             nodes.Add(SiteJsonLd.BreadcrumbList(page.Trail).Without("@context"));
         foreach (var node in nodes.Where(n => IsArticle(n)))
             Complete(node, page);
+        // The post itself: the article, or the recipe, review... the design says this page is about.
+        if ((nodes.FirstOrDefault(IsArticle) ?? nodes.FirstOrDefault(n => n["mainEntityOfPage"] is not null)) is { } work)
+            JsonLdConcepts.Complete(work, page.Concepts);
         var script = SiteJsonLd.Script(SiteJsonLd.Graph([.. nodes.Select(n => Prune(n, root: true)).OfType<JsonObject>()]));
 
         // The first parsed block's place takes the one script; the other parsed blocks go.
