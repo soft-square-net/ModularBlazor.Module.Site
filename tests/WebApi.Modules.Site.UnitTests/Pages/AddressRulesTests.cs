@@ -89,6 +89,29 @@ public sealed class AddressRulesTests
         (await Get("amp/en/news/x", host: "old-news.example")).Location.ShouldBe("https://news.example/amp/en/news/x");
     }
 
+    [Theory]
+    [InlineData("http://news.example:5280", "http://news.example:5280")]
+    [InlineData("https://news.example", "http://news.example")]
+    [InlineData("http://other.example:5280", "http://news.example")]
+    [InlineData(null, "http://news.example")]
+    public void TheSitesHostKeepsThePortOfTheSitesAddress(string? baseUrl, string origin)
+    {
+        // Module.Seo's hosts carry no port: a language link without it asks port 80.
+        var request = new SiteRequest("ar/", BaseUrl: baseUrl) { Host = "news.example:5280", Scheme = "http" };
+
+        SiteUrls.OnHost(request, "news.example").ShouldBe(origin);
+    }
+
+    [Fact]
+    public async Task AnotherHostGoesToThePrimaryHostOnTheSitesPort()
+    {
+        var page = await Samples.Pages(_source, _state, seo: _seo).GetAsync(
+            new SiteRequest("robots.txt", BaseUrl: "http://news.example:5280") { Host = "old-news.example:5280", Scheme = "http" },
+            TestContext.Current.CancellationToken);
+
+        page.Location.ShouldBe("http://news.example:5280/robots.txt");
+    }
+
     [Fact]
     public async Task CrawlFilesAreServedOnEachOfTheSitesHosts()
     {
