@@ -100,7 +100,7 @@ public sealed class WidgetsTests
 
         page.Status.ShouldBe(200);
         page.Body.ShouldContain("<div class=\"site-layout\"><main class=\"site-listing\">");
-        page.Body.ShouldContain("<p>after</p></main><aside class=\"site-sidebar\" aria-label=\"الشريط الجانبي\">" + Latest + "</aside></div></body>");
+        page.Body.ShouldContain("<p>after</p></main><aside class=\"site-sidebar\" aria-label=\"الشريط الجانبي\">" + Latest + "</aside></div><footer class=\"site-foot\">");
         page.Body.ShouldContain(".site-layout{display:grid");
         _widgets.Queries.ShouldBe([new WidgetsQuery(WidgetsQuery.Home, "ar")]);
     }
@@ -144,7 +144,7 @@ public sealed class WidgetsTests
         var page = await Get("news/a-headline");
 
         page.Body.ShouldContain("</nav><div class=\"site-layout\"><main>");
-        page.Body.ShouldContain("</article>" + Related + "</main><aside class=\"site-sidebar\" aria-label=\"Sidebar\">" + Latest + "</aside></div></body>");
+        page.Body.ShouldContain("</article>" + Related + "</main><aside class=\"site-sidebar\" aria-label=\"Sidebar\">" + Latest + "</aside></div><footer class=\"site-foot\">");
         _widgets.Queries.Single().Kind.ShouldBe(WidgetsQuery.Post);
         _widgets.Queries.Single().PublicId.ShouldBe("p1");
     }
@@ -174,7 +174,7 @@ public sealed class WidgetsTests
 
         var page = await Get("news/a-headline");
 
-        page.Body.ShouldContain("</article>" + Related + "</body>");
+        page.Body.ShouldContain("</article>" + Related + "<footer class=\"site-foot\">");
         page.Body.ShouldNotContain("site-sidebar");
     }
 
@@ -287,7 +287,7 @@ public sealed class WidgetsTests
 
         var page = await Get("news/a-headline");
 
-        page.Body.ShouldContain("</article>" + Related + "</body>");
+        page.Body.ShouldContain("</article>" + Related + "<footer class=\"site-foot\">");
         page.Body.ShouldNotContain("mud-widget-area");
         page.Body.ShouldNotContain(Latest);
     }

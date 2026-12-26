@@ -143,7 +143,30 @@ public sealed record SiteProfileLink(string Label, string Url);
 
 /// <summary>A post of a list: its address in the list's language and, when a display was asked, its HTML.</summary>
 public sealed record SiteListEntry(string PublicId, string Title, string? Summary, string Path, DateTimeOffset PublishedAt,
-    string? Html = null);
+    string? Html = null, SiteImage? Image = null);
+
+/// <summary>A post's lead picture: its address and, per crop ("4:3"), the sizes Storage has it in.</summary>
+public sealed partial record SiteImage(string Url, IReadOnlyDictionary<string, IReadOnlyList<(int Width, int Height)>>? Crops = null)
+{
+    /// <summary>The picture in a crop, at least <paramref name="width"/> wide when it can be; its own address when it has no such crop.</summary>
+    public string At(string crop, int width)
+    {
+        var sizes = Of(crop);
+        return sizes.Count == 0 ? Url : Sized(sizes.Where(s => s.Width >= width).DefaultIfEmpty(sizes[^1]).First());
+    }
+
+    public string? SrcSet(string crop) =>
+        Of(crop) is { Count: > 1 } sizes ? string.Join(", ", sizes.Select(s => $"{Sized(s)} {s.Width}w")) : null;
+
+    private IReadOnlyList<(int Width, int Height)> Of(string crop) =>
+        Crops is not null && Crops.TryGetValue(crop, out var sizes) && Size().IsMatch(Url) ? [.. sizes.OrderBy(s => s.Width)] : [];
+
+    /// <summary>Storage names a size in the address: <c>…/1280x720/name.jpg</c>.</summary>
+    private string Sized((int Width, int Height) size) => Size().Replace(Url, $"/{size.Width}x{size.Height}/", 1);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"/[0-9]{1,5}x[0-9]{1,5}/(?=[^/?#]+(?:[?#]|$))", System.Text.RegularExpressions.RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial System.Text.RegularExpressions.Regex Size();
+}
 
 /// <summary>A page of a public list and what it is about (null for <see cref="SiteListKind.All"/> and
 /// <see cref="SiteListKind.PostKind"/>).</summary>

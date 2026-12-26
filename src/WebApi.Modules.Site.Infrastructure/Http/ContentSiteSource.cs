@@ -102,7 +102,22 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     private sealed record LinkWire(string? Label, string? Url);
 
     private sealed record ListItemWire(string? PublicId, string? Title, string? Summary, DateTimeOffset FirstPublishedAt, string? Path,
-        string? Html);
+        string? Html, ImageWire? LeadImage = null);
+
+    private sealed record ImageWire(string? Url, ImageFileWire? Image);
+
+    private sealed record ImageFileWire(List<CropWire>? Crops);
+
+    private sealed record CropWire(string? Name, List<SizeWire>? Sizes);
+
+    private sealed record SizeWire(int Width, int Height);
+
+    /// <summary>The lead picture; null for none, or one whose address is not a web address or a path of the site.</summary>
+    private static SiteImage? ImageOf(ImageWire? wire) =>
+        wire?.Url is { Length: > 0 } url && (IsWebAddress(url) || (url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal)))
+            ? new SiteImage(url, (wire.Image?.Crops ?? []).Where(c => c is { Name.Length: > 0, Sizes.Count: > 0 }).DistinctBy(c => c.Name)
+                .ToDictionary(c => c.Name!, c => (IReadOnlyList<(int, int)>)[.. c.Sizes!.Where(s => s is { Width: > 0, Height: > 0 }).Select(s => (s.Width, s.Height))]))
+            : null;
 
     private sealed record ListWire(int Page, int PageSize, int Total, SubjectWire? Term, SubjectWire? Concept, List<ListItemWire>? Items, SubjectWire? Author = null);
 
@@ -214,7 +229,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         return new SiteList(query.Language, list.Page, list.PageSize, list.Total,
             query.Kind is SiteListKind.All or SiteListKind.PostKind ? null : subject,
             [.. (list.Items ?? []).Where(i => i.PublicId is { Length: > 0 } && i.Title is not null && SiteAddress.IsSitePath(i.Path))
-                .Select(i => new SiteListEntry(i.PublicId!, i.Title!, i.Summary, i.Path!, i.FirstPublishedAt, i.Html))]);
+                .Select(i => new SiteListEntry(i.PublicId!, i.Title!, i.Summary, i.Path!, i.FirstPublishedAt, i.Html, ImageOf(i.LeadImage)))]);
     }
 
     /// <summary>

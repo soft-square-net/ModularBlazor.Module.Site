@@ -160,7 +160,7 @@ public static partial class PageInjection
     {
         if (crumbs.Count == 0) return "";
         var html = new StringBuilder("<nav class=\"site-crumbs\" aria-label=\"").Append(Encode(text.Breadcrumbs))
-            .Append("\" style=\"font:.9rem/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;max-width:64rem;margin-inline:auto;padding:.5rem 1rem\">")
+            .Append("\" style=\"font:.9rem/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;box-sizing:border-box;max-width:75rem;margin-inline:auto;padding:.5rem 1rem\">")
             .Append("<ol style=\"list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem\">");
         for (var i = 0; i < crumbs.Count; i++)
         {
@@ -183,7 +183,7 @@ public static partial class PageInjection
     public static string MatchCard(string home, string away, int? homeScore, int? awayScore, string tournamentName, string tournamentUrl)
     {
         var score = homeScore is int h && awayScore is int a ? $"{h}–{a}" : "–";
-        return "<aside class=\"site-match\" style=\"font:1rem/1.6 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;max-width:64rem;margin-inline:auto;padding:.5rem 1rem\">" +
+        return "<aside class=\"site-match\" style=\"font:1rem/1.6 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;box-sizing:border-box;max-width:75rem;margin-inline:auto;padding:.5rem 1rem\">" +
             "<p style=\"margin:0;font-weight:600\"><bdi>" + Encode(home) + "</bdi> <span dir=\"ltr\">" + score + "</span> <bdi>" + Encode(away) + "</bdi></p>" +
             "<p style=\"margin:0\"><a href=\"" + Encode(tournamentUrl) + "\"><bdi>" + Encode(tournamentName) + "</bdi></a></p></aside>";
     }

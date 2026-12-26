@@ -187,14 +187,15 @@ public sealed class FormatScriptTests
     {
         const string page = """
             document.head.appendChild(sheet('own.css'));
-            document.body.appendChild(element('div', 'site-staging')); document.body.appendChild(element('nav', 'site-crumbs'));
+            document.body.appendChild(element('div', 'site-staging')); document.body.appendChild(element('header', 'site-head')); document.body.appendChild(element('nav', 'site-crumbs'));
             var main = document.body.appendChild(element('main', 'main'));
             main.appendChild(element('article', 'post')); main.appendChild(element('section', 'mud-widget-related'));
+            document.body.appendChild(element('footer', 'site-foot'));
             """;
 
         var view = new View("contextual", allowed: ["full", "full-skim"], width: 400, words: 900, page: page);
 
-        view.Body.ShouldBe("site-staging site-crumbs variant mud-widget-related");
+        view.Body.ShouldBe("site-staging site-head site-crumbs variant mud-widget-related site-foot");
         view.Sheets.ShouldBe("mudtail.css variant.css");
     }
 

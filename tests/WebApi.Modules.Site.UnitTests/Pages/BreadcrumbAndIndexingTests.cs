@@ -50,8 +50,10 @@ public sealed partial class BreadcrumbAndIndexingTests
         var page = await Get("ar/news/الخط-الرابع");
 
         page.Body.ShouldStartWith("<!doctype html><html lang=\"ar\"><head><title>t</title><script type=\"application/ld+json\">");
-        page.Body.ShouldContain("</script></head><body class=\"x\"><nav class=\"site-crumbs\"");
-        page.Body.ShouldEndWith("</nav><main>d</main></body></html>");
+        page.Body.ShouldContain("</script>" + SiteFrame.Style + "</head><body class=\"x\"><header class=\"site-head\">");
+        page.Body.ShouldContain("</header><nav class=\"site-crumbs\"");
+        page.Body.ShouldContain("</nav><main>d</main><footer class=\"site-foot\">");
+        page.Body.ShouldEndWith("</footer></body></html>");
         Node(page.Body, "BreadcrumbList").GetProperty("itemListElement").GetArrayLength().ShouldBe(2); // no section
     }
 
@@ -127,9 +129,10 @@ public sealed partial class BreadcrumbAndIndexingTests
 
         page.NoIndex.ShouldBeTrue();
         page.Body.ShouldContain(PageInjection.NoIndexMeta + "</head>");
-        // The ribbon first, above the trail.
+        // The ribbon first, then the site's header, then the trail.
         page.Body.ShouldContain("<body><div class=\"site-staging\" role=\"note\"");
-        page.Body.ShouldContain("</div><nav class=\"site-crumbs\"");
+        page.Body.ShouldContain("</div><header class=\"site-head\">");
+        page.Body.ShouldContain("</header><nav class=\"site-crumbs\"");
     }
 
     [Fact]

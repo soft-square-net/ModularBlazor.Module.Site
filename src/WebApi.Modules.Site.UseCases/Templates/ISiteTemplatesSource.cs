@@ -32,9 +32,10 @@ public static class RegionTypes
 
 /// <summary>One region: what it shows and how wide it is, in twelfths.</summary>
 /// <param name="Source">A <c>posts</c> region's <c>latest</c>, <c>term</c>, <c>kind</c> or <c>concept</c>.</param>
+/// <param name="Block">How a list's posts are laid out (<see cref="Pages.ListBlocks"/>); null: each in its display.</param>
 /// <param name="Value">The term, kind or concept of <paramref name="Source"/>.</param>
 public sealed record LayoutRegion(string Type, int Width, string? Display = null, int? Limit = null, string? Source = null,
-    string? Value = null, string? Area = null, string? Title = null, string? Text = null);
+    string? Value = null, string? Area = null, string? Title = null, string? Text = null, string? Block = null);
 
 /// <summary>A kind of page's template in one language. It always has exactly one <c>main</c> region, or no rows.</summary>
 public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows)
@@ -88,7 +89,8 @@ public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows)
             ? Math.Clamp(t, 1, 12)
             : 12;
         return new LayoutRegion(type, width, String(region, "display"), limit, String(source, "kind"), String(source, "value"),
-            String(region, "area"), String(region, "title"), String(region, "text"));
+            String(region, "area"), String(region, "title"), String(region, "text"),
+            type is RegionTypes.Main or RegionTypes.Posts && String(region, "block") is { } block && Pages.ListBlocks.IsKnown(block) ? block : null);
     }
 
     private static IEnumerable<JsonElement> Array(JsonElement node, string name) =>
