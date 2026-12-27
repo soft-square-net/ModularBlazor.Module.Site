@@ -76,7 +76,7 @@ public sealed class SiteHttpClient : IDisposable
 /// (<c>/api/contentdesigner/render</c>), through the gateway, with the tenant in <c>X-Tenant</c> (scoped). The wire types
 /// hold only the fields the site reads; no package of either module's server is referenced.
 /// </summary>
-public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant, IOptionsMonitor<SiteOptions> options) : ISiteSource
+public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant, IOptionsMonitor<SiteOptions> options) : ISiteSource, ISitePreviewSource
 {
     private const string Content = "Content";
     private const string Designer = "ContentDesigner";
@@ -176,6 +176,16 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
         // "responsive" (or no header, an older renderer): one page for every device. Anything else: a page for each view.
         var outputs = response.Headers.TryGetValues("X-Design-Outputs", out var values) ? string.Join(',', values).Trim() : "";
         return new SiteDesignPage(html, outputs.Length > 0 && !outputs.Equals("responsive", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task<string?> GetPreviewAsync(string token, CancellationToken ct)
+    {
+        if (!ISitePreviewSource.Looks(token)) return null;
+        using var response = await SendAsync(Content, $"api/content/preview/{token}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (response.StatusCode != HttpStatusCode.OK) throw Failure(Content, response);
+        if (response.Content.Headers.ContentType?.MediaType is not "text/html") throw Unexpected(Content, "something that is not an HTML page");
+        return await response.Content.ReadAsStringAsync(ct);
     }
 
     /// <summary>

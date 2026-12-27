@@ -53,6 +53,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddScoped<ICacheStamps>(sp => sp.GetRequiredService<SiteState>());
         services.AddSingleton(new SiteHttpClient(_gateway, TimeSpan.FromSeconds(5)));
         services.AddScoped<ContentSiteSource>();
+        services.AddScoped<ISitePreviewSource>(sp => sp.GetRequiredService<ContentSiteSource>());
         services.AddScoped<ISiteSource>(sp => ActivatorUtilities.CreateInstance<CachingSiteSource>(sp, sp.GetRequiredService<ContentSiteSource>()));
         services.AddSingleton<SiteCache>();
         services.AddSingleton<RichTextSanitizer>();
@@ -85,6 +86,32 @@ public sealed class PublicRouteTests : IAsyncLifetime
         var request = new HttpRequestMessage(method, "/api/site/web" + path);
         foreach (var (name, value) in headers) request.Headers.TryAddWithoutValidation(name, value);
         return await _client.SendAsync(request, Ct);
+    }
+
+    private const string Secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    [Fact]
+    public async Task APreviewLinkShowsTheWorkingCopy_Uncached_NotIndexed_AndAsksContentOnlyForARealLookingSecret()
+    {
+        var response = await Get("/preview/" + Secret);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("working copy");
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        response.Headers.GetValues("X-Robots-Tag").ShouldContain("noindex, nofollow");
+        response.Headers.GetValues("Referrer-Policy").ShouldContain("no-referrer");
+        _gateway.Paths.ShouldContain("/api/content/preview/" + Secret);
+    }
+
+    [Fact]
+    public async Task AnUnknownSecretIs404_AMalformedOneNeverReachesContent()
+    {
+        (await Get("/preview/" + new string('a', 48))).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Get("/preview/nonsense")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Get("/preview/" + Secret.ToUpperInvariant())).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        _gateway.Paths.ShouldNotContain("/api/content/preview/nonsense");
+        _gateway.Paths.ShouldNotContain("/api/content/preview/" + Secret.ToUpperInvariant());
     }
 
     [Fact]
@@ -619,7 +646,8 @@ public sealed class PublicRouteTests : IAsyncLifetime
         // The public page and the module pages' post form share one address: they differ by method.
         var methods = endpoints.GroupBy(e => e.RoutePattern.RawText!).ToDictionary(g => g.Key, g => g.SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods).ToArray());
         methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
-            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe"], ignoreOrder: true);
+            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe", "/api/site/web/preview/{token}"], ignoreOrder: true);
+        methods["/api/site/web/preview/{token}"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);
         methods["/api/site/web/{**path}"].ShouldBe(["GET", "HEAD", "POST"], ignoreOrder: true);
@@ -696,6 +724,10 @@ public sealed class PublicRouteTests : IAsyncLifetime
                 designed.Headers.TryAddWithoutValidation("X-Design-Outputs", DesignOutputs);
                 return Task.FromResult(designed);
             }
+            if (path.StartsWith("/api/content/preview/"))
+                return Respond(path == "/api/content/preview/" + Secret ? HttpStatusCode.OK : HttpStatusCode.NotFound,
+                    path == "/api/content/preview/" + Secret ? "<!doctype html><html><body>working copy</body></html>" : "{}",
+                    path == "/api/content/preview/" + Secret ? "text/html" : "application/problem+json");
             if (path.StartsWith("/api/audience/public/"))
             {
                 AudienceCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
