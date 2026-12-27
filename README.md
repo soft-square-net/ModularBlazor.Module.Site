@@ -23,6 +23,7 @@ Paths as a reader sees them on the site's host name:
 | `/{path}?format={key}` | The post in one of the site's [reader formats](#reader-formats): a variant, `noindex` |
 | `/site-formats.js` | The reader-side format chooser |
 | `/newsletter`, `/newsletter/confirm`, `/newsletter/unsubscribe`, `/newsletter/ad-id` (also under `/ar/…`, `/en/…`) | The [newsletter pages](#newsletter-sign-up) of the Audience service. While `Site:Audience:Enabled` is off these are ordinary addresses of the site (a section or post called `newsletter` is served there, else 404) |
+| `/preview/{secret}` | A post's working copy for someone with a preview link made in Content (48 lowercase hex characters; anything else, and any unknown, ended or revoked one, is 404). Never cached, `noindex`, no referrer; Content unreachable: 503 |
 | `/ads.txt`, `/app-ads.txt` | The tenant's ads.txt, from the [Ads Server](#display-ads), on any of its hosts; 404 without it |
 
 The folder is written one way: the language in lower case, the home page with its slash and every other page without

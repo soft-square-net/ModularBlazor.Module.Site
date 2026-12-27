@@ -34,6 +34,7 @@ public static class InfrastructureServiceExtensions
 
         services.AddSingleton<SiteHttpClient>();
         services.AddScoped<ContentSiteSource>();
+        services.AddScoped<ISitePreviewSource>(sp => sp.GetRequiredService<ContentSiteSource>());
         services.AddScoped<ISiteSource>(sp =>
             ActivatorUtilities.CreateInstance<CachingSiteSource>(sp, sp.GetRequiredService<ContentSiteSource>()));
         // Module.Seo's public answers, behind the cache (SiteSeoReader).
