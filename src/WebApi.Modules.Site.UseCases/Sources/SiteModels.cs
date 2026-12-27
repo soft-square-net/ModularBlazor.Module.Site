@@ -24,6 +24,9 @@ public sealed record SiteResolution(SiteAddressStatus Status, string? PublicId =
     string? Culture = null, SitePost? Post = null)
 {
     public static SiteResolution NotFound { get; } = new(SiteAddressStatus.NotFound);
+
+    /// <summary>Why a gone post is gone: <c>unpublished</c> or <c>takedown</c>; null when the source does not say.</summary>
+    public string? GoneReason { get; init; }
 }
 
 /// <summary>A published post in one language: only what readers may see.</summary>
@@ -46,6 +49,9 @@ public sealed record SitePost(string PublicId, string Title, DateTimeOffset Publ
 
     /// <summary>Content's category of the post (<c>{pressId}-{termId}</c>): its section, for the breadcrumbs.</summary>
     public string? CategoryId { get; init; }
+
+    /// <summary>When the desk put the post out again after a correction; null when it was never corrected (or the source does not say).</summary>
+    public DateTimeOffset? CorrectedAt { get; init; }
 
     /// <summary>The Taxonomies term of that category; null when the source does not say (then <see cref="CategoryId"/> is read for it).</summary>
     public string? CategoryTerm { get; init; }

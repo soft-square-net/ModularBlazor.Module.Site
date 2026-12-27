@@ -188,6 +188,12 @@ public static partial class PageInjection
             "<p style=\"margin:0\"><a href=\"" + Encode(tournamentUrl) + "\"><bdi>" + Encode(tournamentName) + "</bdi></a></p></aside>";
     }
 
+    /// <summary>The note under a corrected post's header: when the desk put the corrected version out.</summary>
+    public static string CorrectionNote(SiteText text, DateTimeOffset at) =>
+        "<div class=\"site-correction\" role=\"note\" data-correction style=\"background:#fef3c7;color:#78350f;border:1px solid #f59e0b;" +
+        "font:600 .9rem/1.5 system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;padding:.5rem .9rem;margin:.75rem auto;max-width:60rem\"><time datetime=\"" +
+        at.ToString("yyyy-MM-ddTHH:mm:ssK", System.Globalization.CultureInfo.InvariantCulture) + "\">" + Encode(text.CorrectedOn(at)) + "</time></div>";
+
     /// <summary>The ribbon of a site search engines may not index.</summary>
     public static string Ribbon(SiteText text) =>
         "<div class=\"site-staging\" role=\"note\" style=\"position:sticky;top:0;z-index:2147483647;background:#b45309;color:#fff;" +

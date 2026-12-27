@@ -85,7 +85,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
     private sealed record PostWire(string? PublicId, string? Title, DateTimeOffset PublishedAt, JsonElement Document,
         List<string>? Languages, List<string>? ServedLanguages, string? UrlPrefix, string? CanonicalPath, string? Body,
         string? Language = null, string? OriginalLanguage = null, List<AddressWire>? Addresses = null, string? CategoryId = null,
-        List<AuthorWire>? Authors = null, List<ConceptWire>? Concepts = null, int? CategoryTermId = null);
+        List<AuthorWire>? Authors = null, List<ConceptWire>? Concepts = null, int? CategoryTermId = null, DateTimeOffset? CorrectedAt = null);
 
     private sealed record ConceptWire(string? Slug, List<ConceptNamesWire>? Labels, List<string>? SameAs, List<string>? From);
 
@@ -93,7 +93,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
 
     private sealed record AuthorWire(string? Name, string? Slug);
 
-    private sealed record ResolvedWire(string? Status, string? PublicId, string? Location, PostWire? Post, string? Language = null);
+    private sealed record ResolvedWire(string? Status, string? PublicId, string? Location, PostWire? Post, string? Language = null, string? GoneReason = null);
 
     private sealed record AddressWire(string? Culture, string? Path);
 
@@ -148,7 +148,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
             "found" when answer.Post is not null => new SiteResolution(SiteAddressStatus.Found, publicId,
                 Culture: answer.Language ?? answer.Post.Language ?? culture, Post: Post(answer.Post)),
             "moved" when answer.Location is not null => new SiteResolution(SiteAddressStatus.Moved, publicId, answer.Location),
-            "gone" => new SiteResolution(SiteAddressStatus.Gone, publicId),
+            "gone" => new SiteResolution(SiteAddressStatus.Gone, publicId) { GoneReason = answer.GoneReason },
             _ => throw Unexpected(Content, $"the address status '{answer.Status}'")
         };
     }
@@ -275,6 +275,7 @@ public sealed class ContentSiteSource(SiteHttpClient http, ITenantContext tenant
             OriginalLanguage = post.OriginalLanguage is { Length: > 0 } original ? original : null,
             Addresses = [.. (post.Addresses ?? []).Where(a => a.Path is not null).Select(a => new SiteLink(a.Culture, a.Path!))],
             CategoryId = post.CategoryId,
+            CorrectedAt = post.CorrectedAt,
             CategoryTerm = post.CategoryTermId?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Authors = [.. (post.Authors ?? []).Where(a => !string.IsNullOrWhiteSpace(a.Name))
                 .Select(a => new SiteAuthor(a.Name!.Trim(), a.Slug is { Length: > 0 } slug ? slug : null))],
