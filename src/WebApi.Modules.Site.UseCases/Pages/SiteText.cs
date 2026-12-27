@@ -10,6 +10,15 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>The label of the breadcrumbs' navigation.</summary>
     public string Breadcrumbs { get; init; } = "";
 
+    /// <summary>"Corrected on {0}": the note of a post that was put out again after a correction.</summary>
+    public string Corrected { get; init; } = "";
+
+    /// <summary>What a post taken down says in place of <see cref="GoneText"/>.</summary>
+    public string TakenDownText { get; init; } = "";
+
+    /// <summary>What a post its desk unpublished says in place of <see cref="GoneText"/>.</summary>
+    public string UnpublishedText { get; init; } = "";
+
     public string Previous { get; init; } = "";
     public string Next { get; init; } = "";
 
@@ -40,6 +49,18 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>What separates names in a sentence.</summary>
     public string Comma { get; init; } = ", ";
 
+    /// <summary>The correction note of a post corrected at <paramref name="at"/> (a date, in Western digits).</summary>
+    public string CorrectedOn(DateTimeOffset at) =>
+        string.Format(System.Globalization.CultureInfo.InvariantCulture, Corrected, at.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>What a gone page says for the reason it is gone.</summary>
+    public string GoneBecause(string? reason) => reason switch
+    {
+        "takedown" => TakenDownText,
+        "unpublished" => UnpublishedText,
+        _ => GoneText
+    };
+
     public string PageOf(int number) => string.Format(System.Globalization.CultureInfo.InvariantCulture, PageNumber, number);
 
     private static SiteText English { get; } = new("en", "Published",
@@ -49,7 +70,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     {
         Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
         Pages = "Pages", Languages = "Languages", SiteLinks = "Site links", Sections = "Sections", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
-        By = "By"
+        By = "By", Corrected = "Corrected on {0}", TakenDownText = "This page was taken down.", UnpublishedText = "This page is no longer published."
     };
 
     private static SiteText Arabic { get; } = new("ar", "تاريخ النشر",
@@ -59,7 +80,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     {
         Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
         Pages = "الصفحات", Languages = "اللغات", SiteLinks = "روابط الموقع", Sections = "الأقسام", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
-        By = "بقلم", Comma = "، "
+        By = "بقلم", Comma = "، ", Corrected = "تم تصحيح هذا الخبر بتاريخ {0}", TakenDownText = "تم سحب هذه الصفحة.", UnpublishedText = "لم تعد هذه الصفحة منشورة."
     };
 
     /// <summary>A language's own name, for the language switcher; the tag when the site does not know it.</summary>

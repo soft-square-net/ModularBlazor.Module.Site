@@ -191,6 +191,34 @@ public sealed class PostPageTests
         page.VariesByLanguage.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task AGonePostSaysWhyInTheReadersLanguage()
+    {
+        _source.Addresses[("/news/old", null)] = new SiteResolution(SiteAddressStatus.Gone, "p1") { GoneReason = "takedown" };
+        _source.Addresses[("/news/older", null)] = new SiteResolution(SiteAddressStatus.Gone, "p2") { GoneReason = "unpublished" };
+
+        var takedown = await Get("news/old", accept: "ar");
+        takedown.Status.ShouldBe(410);
+        takedown.Body.ShouldContain("تم سحب هذه الصفحة.");
+        (await Get("news/older", accept: "ar")).Body.ShouldContain("لم تعد هذه الصفحة منشورة.");
+        (await Get("news/old", accept: "en")).Body.ShouldContain("This page was taken down.");
+    }
+
+    [Fact]
+    public async Task ACorrectedPostShowsWhenItWasCorrectedAndAnUncorrectedOneDoesNot()
+    {
+        _source.Addresses[("/news/a-headline", null)] = new SiteResolution(SiteAddressStatus.Found, "p1", Culture: "ar",
+            Post: Samples.Post(language: "ar") with { CorrectedAt = new DateTimeOffset(2026, 12, 20, 9, 30, 0, TimeSpan.Zero) });
+        _source.Addresses[("/news/plain", null)] = new SiteResolution(SiteAddressStatus.Found, "p2", Culture: "ar",
+            Post: Samples.Post(language: "ar"));
+
+        var corrected = await Get("news/a-headline");
+        corrected.Status.ShouldBe(200);
+        corrected.Body.ShouldContain("data-correction");
+        corrected.Body.ShouldContain("تم تصحيح هذا الخبر بتاريخ 2026-12-20");
+        (await Get("news/plain")).Body.ShouldNotContain("data-correction");
+    }
+
     [Theory]
     [InlineData("news")]
     [InlineData("news//a")]

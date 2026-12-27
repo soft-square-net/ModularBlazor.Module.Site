@@ -647,7 +647,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         switch (resolution.Status)
         {
             case SiteAddressStatus.Gone:
-                return Gone(request, lang);
+                return Gone(request, lang, resolution.GoneReason);
             case SiteAddressStatus.Moved:
                 if (!SiteAddress.IsSitePath(resolution.Location))
                     throw new SiteSourceException($"The source answered a move of {path} to '{resolution.Location}', which is not a site path.");
@@ -681,7 +681,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         switch (resolution.Status)
         {
             case SiteAddressStatus.Gone:
-                return Gone(request, lang);
+                return Gone(request, lang, resolution.GoneReason);
             case SiteAddressStatus.Moved when SiteAddress.IsSitePath(resolution.Location) && resolution.Location != path:
                 return Redirect(SiteAddress.Encode(resolution.Location!) + "?format=" + key);
             case SiteAddressStatus.Found when resolution.PublicId is { } publicId:
@@ -813,6 +813,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         });
         // AMP pages allow no inline style: no visible trail or ribbon there.
         if (!amp) html = PageInjection.AtBodyStart(html, PageInjection.Breadcrumbs(shown, text));
+        // A corrected post says so, under the header of the page (the body is the one that was corrected).
+        if (!amp && post.CorrectedAt is { } correctedAt) html = PageInjection.AtBodyStart(html, PageInjection.CorrectionNote(text, correctedAt));
         // A match report shows its match and a link to the tournament (fail open: the page is as it was without the module).
         if (!amp && await MatchCardAsync(post, language, ct) is { Length: > 0 } matchCard) html = PageInjection.AtBodyStart(html, matchCard);
         if (frame is not null) html = PageInjection.AtBodyStart(PageInjection.InHead(html, SiteFrame.Style), frame.Header());
@@ -1196,10 +1198,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         return Message(404, text, text.NotFoundTitle, text.NotFoundText, SiteCaching.Revalidate);
     }
 
-    private SiteResponse Gone(SiteRequest request, string? lang)
+    private SiteResponse Gone(SiteRequest request, string? lang, string? reason = null)
     {
         var text = SiteText.For(ErrorCulture(request, lang));
-        return Message(410, text, text.GoneTitle, text.GoneText, SiteCaching.Revalidate);
+        return Message(410, text, text.GoneTitle, text.GoneBecause(reason), SiteCaching.Revalidate);
     }
 
     private SiteResponse Message(int status, SiteText text, string title, string message, SiteCaching caching) =>
