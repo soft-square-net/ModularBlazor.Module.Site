@@ -75,6 +75,60 @@ public class ListBlocksTests
         html.ShouldContain("<li><a href=\"/en/\" aria-current=\"page\">Home</a></li><li><a href=\"/en/sport\">Sport</a></li>");
     }
 
+    private async Task<string> SectionPage(string path, string? page, params LayoutRegion[][] rows)
+    {
+        _templates.Pages["section"] = _templates.Pages["tag"] = _templates.Pages["post"] = new PageLayout(rows);
+        return (await Samples.Pages(_source, templates: _templates).GetAsync(
+            new SiteRequest(path, BaseUrl: "https://news.example") { SiteName = "Acme", Page = page }, TestContext.Current.CancellationToken)).Body;
+    }
+
+    [Fact]
+    public async Task ASectionOpensWithItsOwnPostsAndItsListGoesOnWithoutThem()
+    {
+        var sport = Samples.List("en", 10, new SiteSubject("9", "Sport", "sport"));
+        // Story 6 has a picture but stands on page 2: the lead does not take it from there.
+        _source.Lists[("en", SiteListKind.Term, "sport")] = sport with { Items = [.. sport.Items.Select((p, i) => i is 2 or 5 ? p with { Image = Picture } : p)] };
+        LayoutRegion[][] rows = [[Posts("lead", 1, "page", width: 8), Posts("list", 2, "page", title: "More", width: 4)], [new(RegionTypes.Main, 12, Limit: 5, Block: "cards")]];
+
+        var html = await SectionPage("en/sport", null, rows);
+
+        Section(html, "lead").ShouldContain("Story 3");
+        Section(html, "list").ShouldContain("Story 1");
+        Section(html, "list").ShouldContain("<h2 class=\"sb-head\">More</h2>"); // no link to the page it is on
+        var cards = Section(html, "cards");
+        cards.ShouldContain("Story 4");
+        cards.ShouldContain("Story 5");
+        foreach (var n in new[] { 1, 2, 3, 6 }) cards.ShouldNotContain($"Story {n}<");
+        html.ShouldContain("<h1>Sport</h1>");
+
+        var second = await SectionPage("en/sport", "2", rows);
+        second.ShouldContain("Story 6<");
+        second.ShouldNotContain("sb-lead\"");
+    }
+
+    [Fact]
+    public async Task ASectionWithFewPostsShowsEachOnceAndNoEmptyRow()
+    {
+        var html = await SectionPage("en/sport", null, [Posts("feature", 3, "page")], [Posts("digest", 2, "page")], [new(RegionTypes.Main, 12)]);
+
+        html.Split("/en/news/story-1\">Story 1").Length.ShouldBe(2);
+        Section(html, "feature").ShouldContain("Story 2");
+        html.ShouldNotContain("sb-digest\"");
+        html.ShouldNotContain("<ul class=\"site-list\">");
+        html.Split("class=\"site-row\"").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task APostHasNoPostsOfItsOwn()
+    {
+        var post = Samples.Post();
+        _source.Publish(post);
+
+        var html = await SectionPage(post.CanonicalPath!.TrimStart('/'), null, [new(RegionTypes.Main, 12)], [Posts("cards", 3, "page")]);
+
+        html.ShouldNotContain("sb-cards\"");
+    }
+
     [Theory]
     [InlineData("lead")]
     [InlineData("list")]

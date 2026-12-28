@@ -57,6 +57,9 @@ public static class ListBlocks
         ".sb-reel .sb-pic{background:#2b323a}" +
         "@media (min-width:48rem){.site-w12>.sb .sb-wide,.site-w11>.sb .sb-wide,.site-w10>.sb .sb-wide,.site-w9>.sb .sb-wide,.site-w8>.sb .sb-wide" +
         "{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}" +
+        // A lead alone in its row (a section with one story) stands beside its picture, which would else fill the screen.
+        ".site-w12>.sb-lead>article:has(>.sb-pic){display:grid;grid-template:auto auto 1fr/minmax(0,1.6fr) minmax(0,1fr);column-gap:var(--site-gap)}" +
+        ".site-w12>.sb-lead>article>.sb-pic{grid-row:1/span 3}" +
         // On a wide screen the lead story stands between its neighbors; on a phone it comes first.
         "}@media (max-width:47.99rem){.site-region:has(>.sb-lead){order:-1}}" +
         ".site-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}";

@@ -36,8 +36,14 @@ public static class RegionTypes
     public const string Main = "main", Posts = "posts", Widgets = "widgets", Text = "text";
 }
 
+public static class RegionSources
+{
+    /// <summary>The posts of the page itself: of the section, topic, author or post kind it is about.</summary>
+    public const string Page = "page";
+}
+
 /// <summary>One region: what it shows and how wide it is, in twelfths.</summary>
-/// <param name="Source">A <c>posts</c> region's <c>latest</c>, <c>term</c>, <c>kind</c> or <c>concept</c>.</param>
+/// <param name="Source">A <c>posts</c> region's <c>latest</c>, <c>term</c>, <c>kind</c>, <c>concept</c> or <see cref="RegionSources.Page"/>.</param>
 /// <param name="Block">How a list's posts are laid out (<see cref="Pages.ListBlocks"/>); null: each in its display.</param>
 /// <param name="Value">The term, kind or concept of <paramref name="Source"/>.</param>
 public sealed record LayoutRegion(string Type, int Width, string? Display = null, int? Limit = null, string? Source = null,

@@ -215,7 +215,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
                 if (region.Type != RegionTypes.Main) continue;
                 else if (page.Empty is { } none) Plain(cell, none);
                 else if (region.Block is { } block) ListBlocks.Write(cell, block, null, null, items, page.Culture);
-                else ListItems(cell, items, 2);
+                else if (items.Count > 0) ListItems(cell, items, 2);
             Pager(cell, page, text);
         }, page.Culture, out var widgets);
         var blocks = HasBlocks(layout);
