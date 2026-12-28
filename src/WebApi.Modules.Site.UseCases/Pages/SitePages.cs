@@ -516,7 +516,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             JsonLd = SiteJsonLd.Script(jsonLd),
             Frame = await FrameAsync(request, settings, language, homeAlternates, ct, path),
             Widgets = listWidgets,
-            Layout = layout is null ? null : await ArrangeAsync(layout, settings, language, page, pageSize, display, list.Items, ct),
+            Layout = layout is null ? null : await ArrangeAsync(layout, settings, language, page, pageSize, display, list.Items, ct,
+                own: (kind, postKind?.Key ?? list.Subject?.Slug)),
             SidebarArea = widgetArea,
             Stylesheets = ListStylesheets(),
             Photo = kind == SiteListKind.Author ? list.Subject?.Image : null,
@@ -536,8 +537,10 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// skips what an earlier region showed, and the main list drops (on its first page) what was shown above it. Page 2
     /// and later keep the main list and the sidebar areas only.
     /// </summary>
+    /// <param name="own">The page's own list, for the regions that take their posts from it; null on a post page.</param>
     private async Task<IReadOnlyList<IReadOnlyList<LayoutCell>>> ArrangeAsync(PageLayout layout, SiteSettings settings, string language, int page,
-        int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct, string? exclude = null)
+        int pageSize, string display, IReadOnlyList<SiteListEntry> mainItems, CancellationToken ct, string? exclude = null,
+        (SiteListKind Kind, string? Subject)? own = null)
     {
         // On a post page the main region is the article: it has no list, and no other list repeats the post.
         if (exclude is not null) pageSize = 0;
@@ -553,7 +556,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         foreach (var region in rows.SelectMany(r => r.Regions))
         {
             if (region.Type == RegionTypes.Main) before += pageSize;
-            if (region.Type != RegionTypes.Posts || QueryOf(region, language, display, before + (region.Block is null ? 0 : neighbors)) is not { } query) continue;
+            if (region.Type != RegionTypes.Posts || QueryOf(region, language, display, before + (region.Block is null ? 0 : neighbors), own) is not { } query) continue;
             asked[region] = templates!.ListAsync(source, query, ct);
             before += region.Limit ?? DefaultPosts;
         }
@@ -579,12 +582,15 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                     if (!asked.TryGetValue(region, out var task) || await task is not { } found
                         || (region.Source is "term" or "concept" && found.Subject is null)) continue;
                     var limit = region.Limit ?? DefaultPosts;
-                    var fresh = found.Items.Where(i => !shown.Contains(i.PublicId));
+                    var candidates = found.Items;
+                    // The page's own posts: those of its first page only, or one would show again on a later page.
+                    if (region.Source == RegionSources.Page) candidates = [.. candidates.Where(i => mainItems.Any(m => m.PublicId == i.PublicId))];
+                    var fresh = candidates.Where(i => !shown.Contains(i.PublicId));
                     // A section's block that would stand half empty shows again what the page had already.
-                    if (region.Block is not null && region.Source != "latest") fresh = fresh.Concat(found.Items.Where(i => shown.Contains(i.PublicId)));
+                    if (region.Block is not null && region.Source is not ("latest" or RegionSources.Page)) fresh = fresh.Concat(candidates.Where(i => shown.Contains(i.PublicId)));
                     items = [.. ListBlocks.Order(region.Block, fresh, limit).Take(limit)];
                     if (items.Count == 0) continue;
-                    if (region.Block is not null && found.Subject is { } subject)
+                    if (region.Block is not null && region.Source != RegionSources.Page && found.Subject is { } subject)
                         more = ListPath(settings, region.Source == "term" ? SiteListKind.Term : SiteListKind.Concept, language, subject.Slug);
                 }
                 shown.UnionWith(items.Select(i => i.PublicId));
@@ -643,8 +649,13 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     private string ListDisplay() =>
         options.CurrentValue.ListDisplay is { } display && !string.IsNullOrWhiteSpace(display) ? display.Trim() : "card";
 
-    private static SiteListQuery? QueryOf(LayoutRegion region, string language, string display, int before)
+    private static SiteListQuery? QueryOf(LayoutRegion region, string language, string display, int before,
+        (SiteListKind Kind, string? Subject)? own)
     {
+        var limit = Math.Min(100, (region.Limit ?? DefaultPosts) + before);
+        var level = region.Title is null ? 2 : 3;
+        if (region.Source == RegionSources.Page)
+            return own is { } page ? new SiteListQuery(language, page.Kind, page.Subject, 1, limit, region.Display ?? display, level) : null;
         SiteListKind? kind = region.Source switch
         {
             "latest" => SiteListKind.All,
@@ -656,7 +667,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // "." and ".." would change the address asked for.
         if (kind is null || (kind != SiteListKind.All && region.Value is null or "." or "..")) return null;
         return new SiteListQuery(language, kind.Value, kind == SiteListKind.All ? null : region.Value, 1,
-            Math.Min(100, (region.Limit ?? DefaultPosts) + before), region.Display ?? display, region.Title is null ? 2 : 3);
+            limit, region.Display ?? display, level);
     }
 
     /// <summary>The widths of a row that lost a region, spread over those that are left.</summary>
