@@ -79,6 +79,52 @@ public class TemplateTests
     }
 
     [Fact]
+    public async Task ASectionsOwnTemplateReplacesTheDefaultOnItsPageOnly()
+    {
+        _source.Lists[("en", SiteListKind.Term, "culture")] = Samples.List("en", 2, new SiteSubject("4", "Culture", "culture"));
+        var own = Layout([new(RegionTypes.Text, 12, Text: "Match day")], [Main(limit: 1)]);
+        _templates.Pages["section"] = Layout([new(RegionTypes.Text, 12, Text: "Every section")], [Main()]) with
+        {
+            Sections = new Dictionary<string, PageLayout> { ["sport"] = own }
+        };
+
+        var sport = (await Get("en/sport")).Body;
+        sport.ShouldContain("Match day");
+        sport.ShouldNotContain("Every section");
+        sport.ShouldContain("?page=2"); // its own number of posts per page
+        (await Get("en/culture")).Body.ShouldContain("Every section");
+        // The module fails: its last answer still tells the sections apart.
+        _templates.Failure = new SiteSourceException("down");
+        (await Get("en/sport")).Body.ShouldContain("Match day");
+        _templates.Queries.Distinct().ShouldBe(["section en", "home en"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task WithoutADefaultOnlyTheSectionWithATemplateHasOne()
+    {
+        _source.Lists[("en", SiteListKind.Term, "culture")] = Samples.List("en", 2, new SiteSubject("4", "Culture", "culture"));
+        var built = (await Plain("en/culture")).Body;
+        _templates.Pages["section"] = new PageLayout([], new Dictionary<string, PageLayout> { ["sport"] = Layout([new(RegionTypes.Text, 12, Text: "Match day")], [Main()]) });
+
+        (await Get("en/sport")).Body.ShouldContain("Match day");
+        (await Get("en/culture")).Body.ShouldBe(built);
+    }
+
+    [Fact]
+    public void TheSectionsTemplatesAreReadAndABrokenOneIsNone()
+    {
+        const string main = """[{"regions":[{"type":"main","width":12}]}]""";
+        var layout = PageLayout.Parse($$$"""{"rows":{{{main}}},"sections":{"sport":[{"regions":[{"type":"main","width":6,"block":"cards"}]}],"culture":[{"regions":[]}],"local":5}}""");
+
+        layout.Sections!.Keys.ShouldBe(["sport"]);
+        layout.For("sport").Main!.Width.ShouldBe(6);
+        layout.For("culture").ShouldBeSameAs(layout);
+        layout.For(null).ShouldBeSameAs(layout);
+        PageLayout.Parse($$$"""{"rows":[],"sections":{"sport":{{{main}}}}}""").For("local").IsEmpty.ShouldBeTrue();
+        PageLayout.Parse($$$"""{"rows":{{{main}}},"sections":null}""").Sections.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AnAuthorPageKeepsWhoTheyAreAboveTheRows()
     {
         var mona = new SiteSubject("7", "Mona Ali", "mona-ali", "Reports on sport.", Image: "https://img.example/mona.jpg",

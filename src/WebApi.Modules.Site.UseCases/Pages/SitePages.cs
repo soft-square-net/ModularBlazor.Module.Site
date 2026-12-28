@@ -421,7 +421,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             SiteListKind.PostKind => TemplateKinds.PostKind,
             _ => null
         };
-        var layout = templates is null || templateKind is null ? null : await templates.PageAsync(templateKind, language, ct);
+        var layout = templates is null || templateKind is null ? null : await templates.PageAsync(templateKind, language, ct,
+            kind == SiteListKind.Term ? subject : null);
         if (layout?.Main is { } main)
         {
             pageSize = main.Limit ?? pageSize;

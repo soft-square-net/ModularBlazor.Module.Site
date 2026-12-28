@@ -50,20 +50,28 @@ public sealed record LayoutRegion(string Type, int Width, string? Display = null
     string? Value = null, string? Area = null, string? Title = null, string? Text = null, string? Block = null);
 
 /// <summary>A kind of page's template in one language. It always has exactly one <c>main</c> region, or no rows.</summary>
-public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows)
+/// <param name="Sections">
+/// Of the section pages' layout: the sections with a layout of their own, by slug, used there instead of
+/// <paramref name="Rows"/> (the default, which may have no rows).
+/// </param>
+public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows, IReadOnlyDictionary<string, PageLayout>? Sections = null)
 {
     /// <summary>A page without a template.</summary>
     public static readonly PageLayout None = new([]);
 
     public const int MaxRegions = 12;
     public const int MaxPosts = 20;
+    public const int MaxSections = 100;
 
     public bool IsEmpty => Rows.Count == 0;
+
+    /// <summary>The layout of one section: its own, else the default.</summary>
+    public PageLayout For(string? section) => section is not null && Sections?.GetValueOrDefault(section) is { } own ? own : this;
 
     public LayoutRegion? Main => Rows.SelectMany(r => r).FirstOrDefault(r => r.Type == RegionTypes.Main);
 
     /// <summary>
-    /// The template from the module's JSON <c>{ version, kind, rows: [ { regions: [ … ] } ] }</c>. Regions Site does not
+    /// The template from the module's JSON <c>{ version, kind, rows: [ { regions: [ … ] } ], sections: { slug: rows } }</c>. Regions Site does not
     /// know are left out and numbers are bounded, whatever the module sent; a template without exactly one main region is
     /// no template. Throws <see cref="JsonException"/> when it is not a JSON object.
     /// </summary>
@@ -72,9 +80,20 @@ public sealed record PageLayout(IReadOnlyList<IReadOnlyList<LayoutRegion>> Rows)
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("The template answer is not a JSON object.");
+        var layout = Layout(Array(root, "rows"));
+        if (!root.TryGetProperty("sections", out var own) || own.ValueKind != JsonValueKind.Object) return layout;
+        var sections = new Dictionary<string, PageLayout>(StringComparer.Ordinal);
+        foreach (var section in own.EnumerateObject().Take(MaxSections))
+            if (section.Value.ValueKind == JsonValueKind.Array && Layout(section.Value.EnumerateArray()) is { IsEmpty: false } its)
+                sections[section.Name] = its;
+        return sections.Count > 0 ? new PageLayout(layout.Rows, sections) : layout;
+    }
+
+    private static PageLayout Layout(IEnumerable<JsonElement> from)
+    {
         var rows = new List<IReadOnlyList<LayoutRegion>>();
         var count = 0;
-        foreach (var row in Array(root, "rows"))
+        foreach (var row in from)
         {
             var regions = new List<LayoutRegion>();
             foreach (var region in Array(row, "regions"))
