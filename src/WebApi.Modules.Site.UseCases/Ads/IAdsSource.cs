@@ -72,10 +72,17 @@ public sealed record AdsForward(string Method, string Path, IReadOnlyDictionary<
 
 /// <summary>
 /// The Ads Server's answer to a forwarded call, with the headers that say how to cache it. <see cref="Body"/> is raw bytes
-/// (a picture is as good as JSON); <see cref="ContentType"/> is the Ads Server's own. A redirect is never an answer: the source
-/// follows one to its own gateway, and answers 502 for any other.
+/// (a picture is as good as JSON); <see cref="ContentType"/> is the Ads Server's own. The source follows a redirect to its own
+/// gateway, and answers 502 for any other but one: a picture Storage keeps elsewhere (<see cref="Location"/>).
 /// </summary>
-public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary);
+public sealed record AdsReply(int Status, string? ContentType, byte[] Body, string? CacheControl, string? Vary)
+{
+    /// <summary>
+    /// Where the reader's browser gets the picture (302), when Storage's public address sends it to a file store outside the
+    /// gateway (S3 and the like, a short-lived signed link). An absolute http(s) address; the site itself never asks it.
+    /// </summary>
+    public string? Location { get; init; }
+}
 
 /// <summary>
 /// What the Ads Server is asked for a post's page: its public id, section term (if any), language and the post's tags (the

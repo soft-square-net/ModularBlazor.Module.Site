@@ -234,7 +234,9 @@ Server's origin (`prebid.pbsUrl`) in `connect-src`, for one that is not https.
 up (`{id:int}`); any other address is not forwarded and answers 404. A picture is passed on as bytes with its own content type,
 `Cache-Control` and `Vary`. The Ads Server may answer a picture with a redirect (to Storage's public address): the site follows it
 on the server, only when it points to the gateway's own origin (`Site:ApiBaseUrl`: same scheme, host and port), up to three
-times; any other target answers 502, and a redirect is never sent to the reader. The country header is passed as for the floors,
+times. When Storage's public address (`/api/storage/public/…`) itself redirects to the store that holds the file (S3 and the like),
+the reader gets that 302 with Storage's `Cache-Control` (`no-store` without one), as for the pictures of an article; the site never
+asks the store itself. Any other target answers 502. The country header is passed as for the floors,
 the reader's cookies are not. The default page policy already allows what they need (`img-src 'self'` and `connect-src 'self'`).
 
 **Ads in videos.** On a page with ads, each [video player](#video-player) gets the address of its ad plan and of its report, so the Ads

@@ -17,6 +17,7 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
 {
     private const string Ads = "The Ads Server";
     private const string Root = "api/ads/public/";
+    private const string StoragePublic = "/api/storage/public/";
 
     public async Task<AdsPage?> GetPageAsync(AdsPageQuery query, CancellationToken ct)
     {
@@ -59,11 +60,14 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
         var response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, Root + forward.Path + forward.Query, forward.Headers, forward.Body, ct);
         try
         {
-            // A redirect is never passed on, and never followed to another host: only a GET (the picture) to the gateway's own origin.
+            // A redirect is never followed to another host: only a GET (the picture) to the gateway's own origin. The one passed on
+            // to the reader is Storage's, to the store that holds the picture.
             for (var hops = 0; IsRedirect(response.StatusCode); hops++)
             {
                 var next = hops < MaxRedirects && method == HttpMethod.Get ? SameOrigin(settings, response) : null;
-                if (next is null) return new AdsReply(502, null, [], null, null);
+                if (next is null) return StoreAddress(forward, settings, response) is { } store
+                    ? new AdsReply(302, null, [], response.Headers.CacheControl?.ToString() ?? "no-store", null) { Location = store }
+                    : new AdsReply(502, null, [], null, null);
                 response.Dispose();
                 response = await http.SendAsync(settings, tenant.Required.Id, Ads, method, next.AbsoluteUri, forward.Headers, null, ct);
             }
@@ -78,6 +82,18 @@ public sealed class AdsSiteSource(SiteHttpClient http, ITenantContext tenant, IO
         {
             response.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The address of a picture's file outside the gateway, when Storage's public address (on the gateway) is what redirects there;
+    /// otherwise null. The Ads Server's own redirect to another host is not one.
+    /// </summary>
+    private static string? StoreAddress(AdsForward forward, SiteOptions settings, HttpResponseMessage response)
+    {
+        if (!forward.Path.StartsWith("media/", StringComparison.Ordinal) || SameOrigin(settings, response) is not null) return null;
+        if (response.RequestMessage?.RequestUri is not { } from || !from.AbsolutePath.StartsWith(StoragePublic, StringComparison.Ordinal)) return null;
+        if (response.Headers.Location is not { IsAbsoluteUri: true } target) return null;
+        return target.Scheme is "http" or "https" && target.UserInfo.Length == 0 ? target.AbsoluteUri : null;
     }
 
     private static bool IsRedirect(HttpStatusCode status) => (int)status is >= 300 and < 400 && status != HttpStatusCode.NotModified;

@@ -103,6 +103,46 @@ public sealed class AdsSiteSourceTests
         gateway.Requests.ShouldNotContain(r => r.RequestUri!.Host != "gateway.test" || r.RequestUri.Port != 80);
     }
 
+    [Fact]
+    public async Task APictureStorageKeepsElsewhereIsARedirectForTheReader()
+    {
+        const string signed = "https://bucket.s3.test/hot/a%20b?X-Amz-Expires=300&X-Amz-Signature=a%2Fb%2Bc";
+        var gateway = new Scripted(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/api/ads/public/media/1" => Redirect("/api/storage/public/a.png"),
+            "/api/ads/public/media/2" => Redirect("/api/storage/public/b.png"),
+            "/api/ads/public/media/3" => Redirect("/api/storage/public/c.png"),
+            "/api/ads/public/media/4" => Redirect("/api/storage/public/d.png"),
+            "/api/ads/public/media/5" => Redirect("/api/content/a.png"),
+            "/api/ads/public/floors" => Redirect("/api/storage/public/a.png"),
+            "/api/storage/public/a.png" => Cached(Redirect(signed)),
+            "/api/storage/public/b.png" => Redirect(signed),
+            "/api/storage/public/c.png" => Redirect("ftp://bucket.s3.test/a"),
+            "/api/storage/public/d.png" => Redirect("https://user:secret@bucket.s3.test/a"),
+            "/api/content/a.png" => Redirect(signed),
+            _ => new HttpResponseMessage(HttpStatusCode.InternalServerError)
+        });
+        var none = new Dictionary<string, string>();
+
+        var reply = (await Source(gateway).ForwardAsync(new AdsForward("GET", "media/1", none), Ct))!;
+        (reply.Status, reply.Location, reply.CacheControl).ShouldBe((302, signed, "public, max-age=60"));
+        reply.Body.ShouldBeEmpty();
+        (await Source(gateway).ForwardAsync(new AdsForward("GET", "media/2", none), Ct))!.CacheControl.ShouldBe("no-store");
+
+        foreach (var path in new[] { "media/3", "media/4", "media/5", AdsForward.Floors })
+        {
+            var refused = (await Source(gateway).ForwardAsync(new AdsForward("GET", path, none), Ct))!;
+            (refused.Status, refused.Location).ShouldBe((502, null), path);
+        }
+        gateway.Requests.ShouldAllBe(r => r.RequestUri!.Host == "gateway.test"); // the store is never asked by the site
+    }
+
+    private static HttpResponseMessage Cached(HttpResponseMessage response)
+    {
+        response.Headers.CacheControl = System.Net.Http.Headers.CacheControlHeaderValue.Parse("public, max-age=60");
+        return response;
+    }
+
     private static HttpResponseMessage Redirect(string location) =>
         new(HttpStatusCode.Found) { Headers = { Location = new Uri(location, UriKind.RelativeOrAbsolute) } };
 

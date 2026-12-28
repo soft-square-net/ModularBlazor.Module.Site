@@ -276,7 +276,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ARedirectIsFollowedOnlyToTheGatewayAndNeverShownToTheReader()
+    public async Task ARedirectIsFollowedOnlyToTheGatewayAndOnlyStoragesOwnIsShownToTheReader()
     {
         var inside = await Get("/_ads/media/8");
         inside.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -290,7 +290,12 @@ public sealed class PublicRouteTests : IAsyncLifetime
             response.Headers.Location.ShouldBeNull();
             (await response.Content.ReadAsByteArrayAsync(Ct)).ShouldBeEmpty();
         }
-        lock (_gateway.Paths) _gateway.Paths.ShouldNotContain(p => p.Contains("evil"));
+
+        var stored = await Get("/_ads/media/12");
+        stored.StatusCode.ShouldBe(HttpStatusCode.Found);
+        stored.Headers.Location!.AbsoluteUri.ShouldBe("https://bucket.s3.test/a?X-Amz-Signature=a%2Fb");
+        stored.Headers.CacheControl!.ToString().ShouldBe("no-store");
+        lock (_gateway.Paths) _gateway.Paths.ShouldNotContain(p => p.Contains("evil") || p.Contains("bucket"));
     }
 
     [Fact]
@@ -740,6 +745,12 @@ public sealed class PublicRouteTests : IAsyncLifetime
                 if (path.StartsWith("/api/audience/public/confirm")) return Respond(HttpStatusCode.OK, """{"newsletter":true,"adId":false}""", "application/json");
                 return Respond(HttpStatusCode.NoContent, "", "text/plain");
             }
+            if (path == "/api/storage/public/kept.png")
+            {
+                var kept = new HttpResponseMessage(HttpStatusCode.Found) { RequestMessage = request };
+                kept.Headers.Location = new Uri("https://bucket.s3.test/a?X-Amz-Signature=a%2Fb");
+                return Task.FromResult(kept);
+            }
             if (path.StartsWith("/api/ads/public/"))
             {
                 AdsCalls.Add((request.Method.Method, path, request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase),
@@ -778,13 +789,15 @@ public sealed class PublicRouteTests : IAsyncLifetime
                     picture.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromHours(1) };
                     return Task.FromResult(picture);
                 }
-                if (path == "/api/ads/public/media/8" || path == "/api/ads/public/media/9" || path == "/api/ads/public/media/10")
+                if (path == "/api/ads/public/media/8" || path == "/api/ads/public/media/9" || path == "/api/ads/public/media/10"
+                    || path == "/api/ads/public/media/12")
                 {
                     var moved = new HttpResponseMessage(HttpStatusCode.Found) { RequestMessage = request };
                     moved.Headers.Location = new Uri(path switch
                     {
                         "/api/ads/public/media/8" => "/api/ads/public/files/a.png",
                         "/api/ads/public/media/9" => "http://evil.test/a.png",
+                        "/api/ads/public/media/12" => "/api/storage/public/kept.png",
                         _ => "http://gateway.test.evil.test/a.png"
                     }, UriKind.RelativeOrAbsolute);
                     return Task.FromResult(moved);
