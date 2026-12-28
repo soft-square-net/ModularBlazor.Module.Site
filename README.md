@@ -271,6 +271,8 @@ plain text. Site asks for the template once per page and Content for each list.
 - **The page's own posts** (source `page`): one template serves every section, so a list can take the newest posts of the
   section, topic, author or post kind the reader is on. It takes them from the first page of the main list, which then
   goes on without them; a section with few posts may leave the main list empty, and its row out.
+- **A section's own template:** a section can have one instead of the default of all section pages. The module answers with all of
+  them at once, so there is still one request, kept per language. A sub-section uses the default, not its section's.
 - **Page 2 and later** keep the main list and the sidebar areas.
 - **Fail open:** a failing module leaves its last answer or the built-in page; a fixed list that fails, is empty or whose
   section or concept is gone leaves its region out, and the rest of its row takes the space.

@@ -56,8 +56,12 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
 {
     private const char Sep = (char)10;
 
-    /// <summary>The template of a kind of page in a language; null when it has none (or the module is off, absent or failing).</summary>
-    public async Task<PageLayout?> PageAsync(string kind, string language, CancellationToken ct)
+    /// <summary>
+    /// The template of a kind of page in a language; null when it has none (or the module is off, absent or failing).
+    /// <paramref name="section"/>: the section the page is about, which may have a template of its own. The module answers
+    /// with all of them at once, so what is asked and kept does not depend on the address a reader opens.
+    /// </summary>
+    public async Task<PageLayout?> PageAsync(string kind, string language, CancellationToken ct, string? section = null)
     {
         if (!options.CurrentValue.Templates.Enabled) return null;
         var tenantId = tenant.Required.Id;
@@ -73,7 +77,7 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
                         () => templates.GetPageAsync(kind, language, CancellationToken.None), ct)
                     : await templates.GetPageAsync(kind, language, ct);
                 memory.Keep(key, answer);
-                return Of(answer);
+                return Of(answer?.For(section));
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -82,7 +86,7 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
                 memory.Failed(key, now + TemplatesMemory.RetryAfter);
             }
         }
-        return Of(memory.Last(key));
+        return Of(memory.Last(key)?.For(section));
     }
 
     /// <summary>The main menu in a language; null when none was made (or the module is off, absent or failing without a last answer).</summary>
@@ -130,8 +134,9 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
         }
     }
 
-    private static int Size(PageLayout? page) =>
-        page?.Rows.Sum(r => r.Sum(c => 100 + (c.Title?.Length ?? 0) + (c.Text?.Length ?? 0) + (c.Value?.Length ?? 0))) ?? 0;
+    private static int Size(PageLayout? page) => page is null ? 0
+        : page.Rows.Sum(r => r.Sum(c => 100 + (c.Title?.Length ?? 0) + (c.Text?.Length ?? 0) + (c.Value?.Length ?? 0)))
+            + (page.Sections?.Sum(s => s.Key.Length + Size(s.Value)) ?? 0);
 
     private static int Size(SiteMenu? menu) =>
         menu?.Entries.Sum(e => 100 + e.Term.Length + e.Title.Length + e.Entries.Sum(s => 100 + s.Term.Length + s.Title.Length)) ?? 0;
