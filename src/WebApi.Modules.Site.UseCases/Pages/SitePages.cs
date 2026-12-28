@@ -515,7 +515,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
                     new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
                 : [],
             JsonLd = SiteJsonLd.Script(jsonLd),
-            Frame = await FrameAsync(request, settings, language, homeAlternates, ct, path),
+            Frame = await FrameAsync(request, settings, language, homeAlternates
+                ?? await ListLanguagesAsync(settings, urls, language, kind, postKind?.Key ?? list.Subject?.Id, path, ct), ct, path),
             Widgets = listWidgets,
             Layout = layout is null ? null : await ArrangeAsync(layout, settings, language, page, pageSize, display, list.Items, ct,
                 own: (kind, postKind?.Key ?? list.Subject?.Slug)),
@@ -617,6 +618,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         if (string.IsNullOrWhiteSpace(name)) name = (await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct))?.Title;
         var home = SiteUrls.Home(language);
         _brand = brand?.Current();
+        // One order on every page, the site's: a post's own language comes first in its addresses.
+        var order = settings.Languages.ToList();
+        alternates = alternates?.OrderBy(a => order.IndexOf(a.Language) is >= 0 and var at ? at : order.Count).ToList();
         return new SiteFrame(name ?? request.SiteName ?? request.Host ?? "", home, language, alternates,
             settings.Seo == SeoState.Active ? home + "feed.xml" : null, sections, current, _brand);
     }
@@ -634,6 +638,41 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         return (await templates.PageAsync(TemplateKinds.Home, language, ct))?.Rows.SelectMany(r => r)
             .Where(r => r is { Type: RegionTypes.Posts, Source: "term", Title: not null, Value: not (null or "." or "..") }).DistinctBy(r => r.Value)
             .Select(r => new FrameLink(r.Title!, Href(r.Value!))).ToList();
+    }
+
+    /// <summary>
+    /// The first page of a list in each language that has it, for the header's switcher; not for the page's head, as these are
+    /// lists of other posts, not translations. A language whose list cannot be read is left out.
+    /// </summary>
+    private async Task<IReadOnlyList<Alternate>> ListLanguagesAsync(SiteSettings settings, SiteUrls urls, string language, SiteListKind kind,
+        string? subject, string path, CancellationToken ct)
+    {
+        var found = await Task.WhenAll(settings.Languages.Where(l => l != language).Take(MaxLookups).Select(async l =>
+            await ListPathInAsync(settings, l, kind, subject, ct) is { } there ? new Alternate(l, urls.Absolute(l, there)) : null));
+        return [new Alternate(language, urls.Absolute(language, path)), .. found.OfType<Alternate>()];
+    }
+
+    /// <summary>A list's path in another language, by its subject's id (a slug may differ per language); null when that language has no such page.</summary>
+    private async Task<string?> ListPathInAsync(SiteSettings settings, string language, SiteListKind kind, string? subject, CancellationToken ct)
+    {
+        if (kind == SiteListKind.All) return SiteUrls.Home(language);
+        if (subject is null) return null;
+        try
+        {
+            if (await source.ListAsync(new SiteListQuery(language, kind, subject, PageSize: 1), ct) is not { } list) return null;
+            if (kind == SiteListKind.PostKind)
+                return list.Total > 0 && (await source.ListKindsAsync(ct)).FirstOrDefault(k => k.Key == subject) is { } postKind
+                    ? ListPath(settings, kind, language, postKind.UrlPrefix) : null;
+            if (list.Subject is not { } named || SiteAddress.Segments(named.Slug) is not [_]) return null;
+            // The rules of ListPageAsync: without posts, only an author and a section of the menu have a page.
+            return list.Total > 0 || kind == SiteListKind.Author || (kind == SiteListKind.Term && await InMenuAsync(settings, language, named, ct))
+                ? ListPath(settings, kind, language, named.Slug) : null;
+        }
+        catch (SiteSourceException e)
+        {
+            log.LogWarning(e, "The {Kind} {Subject} could not be read in {Language} for the language switcher", kind, subject, language);
+            return null;
+        }
     }
 
     /// <summary>Whether the site's menu links to a section, by its slug or its id.</summary>

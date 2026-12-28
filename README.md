@@ -78,10 +78,11 @@ per page).
   `CollectionPage` with its `ItemList` on section and tag pages, `about` the concept on a tag page (with its type and
   `sameAs`).
 - `<link rel="alternate">` to the page's RSS and Atom feeds, when Module.Seo is active.
-- The home page links its other languages (`hreflang`, `x-default` to `/`).
+- The home page links its other languages (`hreflang`, `x-default` to `/`). Section, tag, author and post kind pages link theirs
+  in the header's language switcher only, for each language that has the page. The switcher keeps the site's order of languages.
 
 Limits: the publisher's logo and `sameAs` need a Module.Seo that answers `profile.json` (older ones: the publisher is
-the design's own, or the name and address only); section and tag pages have no `hreflang`, since a term's slug may differ per language; the JSON-LD
+the design's own, or the name and address only); section and tag pages have no `hreflang`, since they list other posts in each language, not translations; the JSON-LD
 shapes mirror DynamicFields.Rendering's `SiteJsonLd` until a release of that package carries them.
 
 ### Module.Seo

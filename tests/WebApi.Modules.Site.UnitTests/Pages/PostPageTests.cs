@@ -141,6 +141,18 @@ public sealed class PostPageTests
         page.Body.ShouldContain("<a href=\"https://news.example/en/news/hello\" hreflang=\"en\" lang=\"en\">English</a>");
     }
 
+    /// <summary>A post's own language comes first in its addresses; the header keeps the site's order, as on the home page.</summary>
+    [Fact]
+    public async Task TheSwitcherKeepsTheSitesOrderOfLanguages()
+    {
+        _source.Publish(Samples.Post(path: "/en/news/hello", language: "en").WithAddresses(("en", "/en/news/hello"), ("ar", "/ar/news/x")));
+
+        var page = await Get("en/news/hello");
+
+        page.Body.ShouldContain("<ul><li><a href=\"https://news.example/ar/news/x\" hreflang=\"ar\" lang=\"ar\">العربية</a></li><li><span aria-current=\"true\" lang=\"en\">English</span>");
+        page.Body.ShouldContain("hreflang=\"x-default\" href=\"https://news.example/en/news/hello\"");
+    }
+
     [Fact]
     public async Task AMovedAddressRedirectsForGoodToContentsLocation()
     {
