@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Site.UseCases.Ads;
 using soft.square.net.WebApi.Modules.Site.UseCases.Audience;
+using soft.square.net.WebApi.Modules.Site.UseCases.Brand;
 using soft.square.net.WebApi.Modules.Site.UseCases.Events;
 using soft.square.net.WebApi.Modules.Site.UseCases.Formats;
 using soft.square.net.WebApi.Modules.Site.UseCases.Seo;
@@ -91,7 +92,8 @@ public sealed record SiteResponse(int Status, string? ContentType, string Body, 
 public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTemplate template,
     IOptionsMonitor<SiteOptions> options, ILogger<SitePages> log, ISiteFormats formats, SiteSeoReader seo,
     IAppLinkFiles? appLinks = null, SiteAds? ads = null, IAudienceSource? audience = null, SiteWidgets? widgets = null,
-    SiteTemplates? templates = null, ITournamentsSource? tournaments = null, ModulePages.IModulePagesSource? modulePages = null)
+    SiteTemplates? templates = null, ITournamentsSource? tournaments = null, ModulePages.IModulePagesSource? modulePages = null,
+    ISiteBrand? brand = null)
 {
     /// <summary>The ads.txt files, answered by the tenant's Ads Server on any host; never redirected (crawlers read them per host).</summary>
     public static readonly IReadOnlySet<string> AdsTxtPaths = new HashSet<string>(StringComparer.Ordinal) { "ads.txt", "app-ads.txt" };
@@ -106,6 +108,12 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     /// <summary>The settings this request follows, once read (the language of its error pages).</summary>
     private SiteSettings? _settings;
 
+    /// <summary>The tenant's brand, once this request's page has the site's header; null: no header (an AMP page) or no brand.</summary>
+    private SiteBrand? _brand;
+
+    /// <summary>The page with the tenant's icon and stylesheet, when it has the site's header.</summary>
+    private SiteResponse Branded(SiteResponse page) => _brand is null ? page : _brand.Apply(page);
+
     public async Task<SiteResponse> GetAsync(SiteRequest request, CancellationToken ct)
     {
         var lang = SiteAddress.IsCulture(request.Lang) ? request.Lang : null;
@@ -116,7 +124,7 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             if (AppLinkPaths.Contains(request.Path)) return await AppLinkAsync(request, ct);
             if (AdsTxtPaths.Contains(request.Path)) return await AdsTxtAsync(request, lang, ct);
             var settings = _settings = await seo.SettingsAsync(ct);
-            var response = await AnswerAsync(request, lang, settings, ct);
+            var response = Branded(await AnswerAsync(request, lang, settings, ct));
             return settings.Indexable || response.NoIndex ? response : response with { NoIndex = true };
         }
         catch (SiteSourceException e)
@@ -601,8 +609,9 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         var name = (await seo.ProfileAsync(settings, language, ct))?.Name;
         if (string.IsNullOrWhiteSpace(name)) name = (await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct))?.Title;
         var home = SiteUrls.Home(language);
+        _brand = brand?.Current();
         return new SiteFrame(name ?? request.SiteName ?? request.Host ?? "", home, language, alternates,
-            settings.Seo == SeoState.Active ? home + "feed.xml" : null, sections, current);
+            settings.Seo == SeoState.Active ? home + "feed.xml" : null, sections, current, _brand);
     }
 
     private string[] ListStylesheets() =>
@@ -1176,8 +1185,8 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             var requestPath = folder + "/" + string.Join('/', segments[2..].Select(Uri.EscapeDataString));
             var html = ModulePages.ModulePageHtml.Render(language, answer, section, SiteUrls.Home(language), folder, requestPath, request.BaseUrl);
             html = (await FrameAsync(request, settings, language, null, ct)).Around(html);
-            return new SiteResponse(answer.Status, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
-                VariesByLanguage: true, NoIndex: true);
+            return Branded(new SiteResponse(answer.Status, SiteResponse.Html, html, SiteCaching.Never, ContentSecurityPolicy: ModulePages.ModulePageHtml.Csp,
+                VariesByLanguage: true, NoIndex: true));
         }
         catch (SiteSourceException e)
         {

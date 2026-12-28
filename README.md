@@ -433,6 +433,22 @@ site's own style comes after them and keeps the page's fonts, width and light or
 gives the theme's colors dark values. Without the stylesheets (an empty setting, or a host that does not serve them) the
 lists keep the site's plain look.
 
+### A newspaper's own look
+
+`Site:BrandFolder` names a folder on the host's disk with one folder per tenant (its id). Every page that has the site's
+header shows what is there; each file is optional, and a change shows on the next page:
+
+| File | Shown |
+| --- | --- |
+| `logo.svg` (or `.png`, `.webp`) | Before the site's name in the header. An SVG may follow the reader's dark setting itself (`prefers-color-scheme`) |
+| `logo-dark.svg` (or `.png`, `.webp`) | In the footer, which is always dark; without it, `logo` |
+| `favicon.svg` (or `.png`, `.ico`) | The browser tab's icon |
+| `brand.css` | Loaded after the page's own styles, so it wins. Set `--site-brand`, `--site-sans`, `--site-display`, `--mud-palette-primary` and their dark values there |
+
+The files are served at `/_brand/{file}` on the site's hosts, so `brand.css` names its fonts and pictures by file name alone
+(`.css`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`). The site's name comes from Module.Seo's publication profile. AMP pages,
+error pages and posts with `Site:PostFrame` = `false` have no brand. With several replicas, each needs the folder.
+
 ### Other settings for designed pages
 
 - `ContentDesigner:SiteBaseUrl`: the site's address, `{tenant}` allowed ([canonical links](#canonical-links)).
@@ -455,6 +471,7 @@ Set them on the Host Modules page.
 | `Site:ListDisplay` | `card` | The display Content renders list items in |
 | `Site:ListStylesheets` | MudTail's core and editorial CSS | The stylesheets of the pages that list posts, comma separated; empty: none. Paths on the site's own host ([below](#stylesheets-of-list-pages)) |
 | `Site:PostFrame` | `true` | Post pages have the site's header, footer and dark colors |
+| `Site:BrandFolder` | empty | A full path on the host's disk: the [brand](#a-newspapers-own-look) of each tenant is in `{folder}/{tenant id}`. Empty: the plain look |
 | `Site:ListPageSize` | `20` | Posts per list page |
 | `Site:CacheSeconds` | `60` | How long an answer is kept at most. `0` turns the cache off |
 | `Site:StampCheckSeconds` | `2` | How often each replica looks for a publication change |
