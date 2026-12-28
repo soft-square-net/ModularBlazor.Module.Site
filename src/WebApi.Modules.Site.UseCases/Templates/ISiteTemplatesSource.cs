@@ -14,6 +14,12 @@ public interface ISiteTemplatesSource
     /// null when the module is not active.
     /// </summary>
     Task<PageLayout?> GetPageAsync(string kind, string language, CancellationToken ct);
+
+    /// <summary>
+    /// The main menu (<c>GET /api/sitetemplates/public/menu</c>); <see cref="SiteMenu.None"/> itself when none was made (404
+    /// problem "No menu: …"); null when the module is not active, or is one from before menus.
+    /// </summary>
+    Task<SiteMenu?> GetMenuAsync(string language, CancellationToken ct);
 }
 
 /// <summary>The page kinds a template can be made for (the contract with the SiteTemplates module).</summary>

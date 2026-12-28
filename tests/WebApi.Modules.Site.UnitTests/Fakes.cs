@@ -346,6 +346,17 @@ public sealed class FakeTemplates : soft.square.net.WebApi.Modules.Site.UseCases
     public Exception? Failure { get; set; }
     public List<string> Queries { get; } = [];
 
+    /// <summary>The main menu; null: the module has none.</summary>
+    public soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteMenu? Menu { get; set; }
+
+    public Exception? MenuFailure { get; set; }
+
+    public Task<soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteMenu?> GetMenuAsync(string language, CancellationToken ct)
+    {
+        if ((MenuFailure ?? Failure) is { } failure) throw failure;
+        return Task.FromResult<soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteMenu?>(Menu ?? soft.square.net.WebApi.Modules.Site.UseCases.Templates.SiteMenu.None);
+    }
+
     public Task<soft.square.net.WebApi.Modules.Site.UseCases.Templates.PageLayout?> GetPageAsync(string kind, string language, CancellationToken ct)
     {
         Queries.Add($"{kind} {language}");

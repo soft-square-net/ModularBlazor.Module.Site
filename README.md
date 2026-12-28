@@ -42,7 +42,9 @@ per page).
 - **Every page of a list is its own canonical**, with the page number in its title and `rel="prev"`/`rel="next"` links.
 - **One header, footer and theme on every page** (`SiteFrame`): lists, posts (designed ones too), tournament and module pages.
   The header has the site's name (the publication profile's, else the home page's title), the page's other languages, and a
-  menu of the sections the home template shows as titled `posts` regions of a `term`. The colors follow the reader's light or
+  menu. The menu is the one made in Module.SiteTemplates ("Main menu"): sections in the editor's order, their sub-sections in a
+  dropdown (opened by pointing or by its button, without a script). Until one is made it is the sections the home template
+  shows as titled `posts` regions of a `term`. The colors follow the reader's light or
   dark setting. AMP pages and a post's reader formats have none; `Site:PostFrame` = `false` leaves it off post pages, for
   designs that hold their own header.
 - **Blocks:** a list region of a template may have a `block`: `lead`, `list`, `digest`, `cards`, `feature`, `carousel` or

@@ -602,16 +602,28 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
     private async Task<SiteFrame> FrameAsync(SiteRequest request, SiteSettings settings, string language, IReadOnlyList<Alternate>? alternates,
         CancellationToken ct, string? current = null)
     {
-        // The site has no menu of its own yet: the sections the home page shows are its menu, in their order and with their titles.
-        var sections = templates is null ? null : (await templates.PageAsync(TemplateKinds.Home, language, ct))?.Rows.SelectMany(r => r)
-            .Where(r => r is { Type: RegionTypes.Posts, Source: "term", Title: not null, Value: not (null or "." or "..") }).DistinctBy(r => r.Value)
-            .Select(r => new Crumb(r.Title!, ListPath(settings, SiteListKind.Term, language, r.Value))).ToList();
+        var sections = await MenuAsync(settings, language, ct);
         var name = (await seo.ProfileAsync(settings, language, ct))?.Name;
         if (string.IsNullOrWhiteSpace(name)) name = (await seo.HeadAsync(settings, new SeoHeadQuery(SeoHeadQuery.Home, language, 1), ct))?.Title;
         var home = SiteUrls.Home(language);
         _brand = brand?.Current();
         return new SiteFrame(name ?? request.SiteName ?? request.Host ?? "", home, language, alternates,
             settings.Seo == SeoState.Active ? home + "feed.xml" : null, sections, current, _brand);
+    }
+
+    /// <summary>
+    /// The menu an editor made in the SiteTemplates module; without one, the sections the home page shows, in their order and
+    /// with their titles.
+    /// </summary>
+    private async Task<IReadOnlyList<FrameLink>?> MenuAsync(SiteSettings settings, string language, CancellationToken ct)
+    {
+        if (templates is null) return null;
+        string Href(string term) => ListPath(settings, SiteListKind.Term, language, term);
+        if (await templates.MenuAsync(language, ct) is { } menu)
+            return [.. menu.Entries.Select(e => new FrameLink(e.Title, Href(e.Term), [.. e.Entries.Select(s => new FrameLink(s.Title, Href(s.Term)))]))];
+        return (await templates.PageAsync(TemplateKinds.Home, language, ct))?.Rows.SelectMany(r => r)
+            .Where(r => r is { Type: RegionTypes.Posts, Source: "term", Title: not null, Value: not (null or "." or "..") }).DistinctBy(r => r.Value)
+            .Select(r => new FrameLink(r.Title!, Href(r.Value!))).ToList();
     }
 
     private string[] ListStylesheets() =>
