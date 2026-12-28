@@ -436,9 +436,11 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         // An id, or the slug in other letters: the page at the subject's own slug.
         if (list.Subject is { } named && named.Slug != subject && SiteAddress.Segments(named.Slug) is [_])
             return Redirect(ListPath(settings, kind, language, named.Slug) + PageQuery(page));
-        // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed). An
-        // author's page stands without posts: it says who they are.
-        if (list.Items.Count == 0 && (page > 1 || kind is SiteListKind.Term or SiteListKind.Concept or SiteListKind.PostKind))
+        // Past the last page; and a section or tag with no posts yet is no page at all (as a thin tag is not indexed), but a
+        // section the menu links to says that it has none yet. An author's page stands without posts: it says who they are.
+        var empty = kind == SiteListKind.Term && page == 1 && list.Items.Count == 0;
+        if (empty ? !await InMenuAsync(settings, language, list.Subject!, ct)
+                : list.Items.Count == 0 && (page > 1 || kind is SiteListKind.Concept or SiteListKind.PostKind))
             return NotFound(request, lang);
 
         var text = SiteText.For(language);
@@ -498,15 +500,16 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
             Heading = name ?? siteName,
             Intro = list.Subject?.Description,
             Canonical = canonical,
-            NoIndex = head.NoIndex || !settings.Indexable,
+            NoIndex = empty || head.NoIndex || !settings.Indexable,
             Items = list.Items,
+            Empty = empty ? text.NoPosts : null,
             Page = page,
             Pages = list.Pages,
             Previous = page > 1 ? path + PageQuery(page - 1) : null,
             Next = page < list.Pages ? path + PageQuery(page + 1) : null,
             Breadcrumbs = crumbs,
             Alternates = homeAlternates,
-            Feeds = settings.Seo == SeoState.Active && kind is not (SiteListKind.Author or SiteListKind.PostKind)
+            Feeds = settings.Seo == SeoState.Active && !empty && kind is not (SiteListKind.Author or SiteListKind.PostKind)
                 ? [new FeedLink(FeedLink.Rss, (name ?? siteName) + " – RSS", feedPath + "/feed.xml"),
                     new FeedLink(FeedLink.Atom, (name ?? siteName) + " – Atom", feedPath + "/atom.xml")]
                 : [],
@@ -624,6 +627,14 @@ public sealed class SitePages(ISiteSource source, ISiteState state, DefaultTempl
         return (await templates.PageAsync(TemplateKinds.Home, language, ct))?.Rows.SelectMany(r => r)
             .Where(r => r is { Type: RegionTypes.Posts, Source: "term", Title: not null, Value: not (null or "." or "..") }).DistinctBy(r => r.Value)
             .Select(r => new FrameLink(r.Title!, Href(r.Value!))).ToList();
+    }
+
+    /// <summary>Whether the site's menu links to a section, by its slug or its id.</summary>
+    private async Task<bool> InMenuAsync(SiteSettings settings, string language, SiteSubject section, CancellationToken ct)
+    {
+        if (await MenuAsync(settings, language, ct) is not { } menu) return false;
+        string[] paths = [ListPath(settings, SiteListKind.Term, language, section.Slug), ListPath(settings, SiteListKind.Term, language, section.Id)];
+        return menu.SelectMany(l => (l.Links ?? []).Prepend(l)).Any(l => paths.Contains(l.Url));
     }
 
     private string[] ListStylesheets() =>
