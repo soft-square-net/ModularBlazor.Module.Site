@@ -18,6 +18,7 @@ public sealed class TemplatesMemory
     public const int MaxEntries = 10_000;
 
     private readonly ConcurrentDictionary<string, PageLayout?> _pages = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SiteMenu?> _menus = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _failedUntil = new(StringComparer.Ordinal);
 
     public void Keep(string key, PageLayout? answer)
@@ -27,6 +28,14 @@ public sealed class TemplatesMemory
     }
 
     public PageLayout? Last(string key) => _pages.GetValueOrDefault(key);
+
+    public void KeepMenu(string key, SiteMenu? answer)
+    {
+        if (_menus.Count >= MaxEntries) _menus.Clear();
+        _menus[key] = answer;
+    }
+
+    public SiteMenu? LastMenu(string key) => _menus.GetValueOrDefault(key);
 
     public void Failed(string key, DateTimeOffset until)
     {
@@ -76,6 +85,33 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
         return Of(memory.Last(key));
     }
 
+    /// <summary>The main menu in a language; null when none was made (or the module is off, absent or failing without a last answer).</summary>
+    public async Task<SiteMenu?> MenuAsync(string language, CancellationToken ct)
+    {
+        if (!options.CurrentValue.Templates.Enabled) return null;
+        var tenantId = tenant.Required.Id;
+        var key = $"{tenantId}{Sep}menu{Sep}{language}";
+        var now = clock.GetUtcNow();
+        if (!memory.IsFailing(key, now))
+        {
+            try
+            {
+                var answer = cache.Enabled && await cache.StampAsync(tenantId, stamps, ct) is { } stamp
+                    ? await cache.GetAsync($"{tenantId}{Sep}{stamp:n}{Sep}menu{Sep}{language}", Size,
+                        () => templates.GetMenuAsync(language, CancellationToken.None), ct)
+                    : await templates.GetMenuAsync(language, ct);
+                memory.KeepMenu(key, answer);
+                return Of(answer);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.LogWarning(e, "SiteTemplates could not answer for the menu of tenant {Tenant}; its last answer is used, or the home page's sections", tenantId);
+                memory.Failed(key, now + TemplatesMemory.RetryAfter);
+            }
+        }
+        return Of(memory.LastMenu(key));
+    }
+
     /// <summary>A region's list; null when it cannot be had (the region is then left out).</summary>
     public async Task<SiteList?> ListAsync(ISiteSource source, SiteListQuery query, CancellationToken ct)
     {
@@ -96,6 +132,12 @@ public sealed class SiteTemplates(ISiteTemplatesSource templates, SiteCache cach
 
     private static int Size(PageLayout? page) =>
         page?.Rows.Sum(r => r.Sum(c => 100 + (c.Title?.Length ?? 0) + (c.Text?.Length ?? 0) + (c.Value?.Length ?? 0))) ?? 0;
+
+    private static int Size(SiteMenu? menu) =>
+        menu?.Entries.Sum(e => 100 + e.Term.Length + e.Title.Length + e.Entries.Sum(s => 100 + s.Term.Length + s.Title.Length)) ?? 0;
+
+    // An editor's menu without entries is a choice (no menu); "none was made" is not.
+    private static SiteMenu? Of(SiteMenu? menu) => ReferenceEquals(menu, SiteMenu.None) ? null : menu;
 
     private static PageLayout? Of(PageLayout? page) => page is { IsEmpty: false } ? page : null;
 }

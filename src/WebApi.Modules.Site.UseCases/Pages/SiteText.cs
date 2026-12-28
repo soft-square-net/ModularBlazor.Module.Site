@@ -37,6 +37,9 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
     /// <summary>The label of the header's menu.</summary>
     public string Sections { get; init; } = "";
 
+    /// <summary>The label of the button that opens a section's sub-sections in the menu ({0}: the section).</summary>
+    public string MoreIn { get; init; } = "";
+
     /// <summary>The label of the sidebar's landmark.</summary>
     public string Sidebar { get; init; } = "";
 
@@ -69,7 +72,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "Temporarily unavailable", "Please try again in a moment.")
     {
         Home = "Home", Breadcrumbs = "Breadcrumbs", Previous = "Previous", Next = "Next", PageNumber = "Page {0}",
-        Pages = "Pages", Languages = "Languages", SiteLinks = "Site links", Sections = "Sections", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
+        Pages = "Pages", Languages = "Languages", SiteLinks = "Site links", Sections = "Sections", MoreIn = "Sub-sections of {0}", Sidebar = "Sidebar", Staging = "Staging: not indexed by search engines",
         By = "By", Corrected = "Corrected on {0}", TakenDownText = "This page was taken down.", UnpublishedText = "This page is no longer published."
     };
 
@@ -79,7 +82,7 @@ public sealed record SiteText(string Culture, string Published, string NotFoundT
         "غير متاحة مؤقتًا", "يرجى المحاولة مرة أخرى بعد قليل.")
     {
         Home = "الرئيسية", Breadcrumbs = "مسار التنقل", Previous = "السابق", Next = "التالي", PageNumber = "صفحة {0}",
-        Pages = "الصفحات", Languages = "اللغات", SiteLinks = "روابط الموقع", Sections = "الأقسام", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
+        Pages = "الصفحات", Languages = "اللغات", SiteLinks = "روابط الموقع", Sections = "الأقسام", MoreIn = "الأقسام الفرعية في {0}", Sidebar = "الشريط الجانبي", Staging = "نسخة تجريبية: لا تفهرسها محركات البحث",
         By = "بقلم", Comma = "، ", Corrected = "تم تصحيح هذا الخبر بتاريخ {0}", TakenDownText = "تم سحب هذه الصفحة.", UnpublishedText = "لم تعد هذه الصفحة منشورة."
     };
 
