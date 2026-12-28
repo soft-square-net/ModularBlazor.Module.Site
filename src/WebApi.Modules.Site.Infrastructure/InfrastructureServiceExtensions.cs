@@ -41,6 +41,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<ISiteSeo, SeoSiteSource>();
         // The app-link files, from the Readers service (Site:ReadersApiUrl).
         services.AddScoped<IAppLinkFiles, ReadersAppLinkFiles>();
+        // The tenant's logo, icon, stylesheet and fonts (Site:BrandFolder).
+        services.AddScoped<soft.square.net.WebApi.Modules.Site.UseCases.Brand.ISiteBrand, soft.square.net.WebApi.Modules.Site.Infrastructure.Files.BrandFolder>();
         services.AddSingleton<SeoMemory>();
         services.AddScoped<SiteSeoReader>();
         // The Ads Server's public answers (page configs, ads.txt), behind the cache and failing open (SiteAds).

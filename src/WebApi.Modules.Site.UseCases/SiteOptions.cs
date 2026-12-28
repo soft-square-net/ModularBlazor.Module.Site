@@ -58,6 +58,13 @@ public sealed class SiteOptions
     /// </summary>
     public bool PostFrame { get; set; } = true;
 
+    /// <summary>
+    /// The folder on the host's disk with each tenant's brand: <c>{BrandFolder}/{tenant id}/</c> holds <c>logo.svg</c>,
+    /// <c>logo-dark.svg</c>, <c>favicon.svg</c>, <c>brand.css</c> (each optional) and the fonts and pictures the stylesheet
+    /// names. A full path. Empty: the site's plain look.
+    /// </summary>
+    public string BrandFolder { get; set; } = "";
+
     /// <summary>Posts on one page of the home, section and tag pages (1 to 100).</summary>
     public int ListPageSize { get; set; } = 20;
 

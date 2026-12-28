@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using soft.square.net.WebApi.Modules.Site.UseCases.Brand;
 
 namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 
@@ -14,8 +15,9 @@ namespace soft.square.net.WebApi.Modules.Site.UseCases.Pages;
 /// <param name="Sections">The sections the home page shows, as the menu of every page; null or empty: no menu.</param>
 /// <param name="Current">The page's own path: its menu entry is marked.</param>
 /// <param name="FeedHref">The site's RSS feed; null: none.</param>
+/// <param name="Brand">The tenant's brand, whose logo stands before the name; null: the name alone.</param>
 public sealed record SiteFrame(string Name, string HomeHref, string Culture, IReadOnlyList<Alternate>? Alternates = null, string? FeedHref = null,
-    IReadOnlyList<Crumb>? Sections = null, string? Current = null)
+    IReadOnlyList<Crumb>? Sections = null, string? Current = null, SiteBrand? Brand = null)
 {
     /// <summary>
     /// The site's colors, light and dark, and links that stay readable: on a colored tone or background they take its text
@@ -49,7 +51,7 @@ public sealed record SiteFrame(string Name, string HomeHref, string Culture, IRe
     {
         var text = SiteText.For(Culture);
         var html = new StringBuilder("<header class=\"site-head\"><div class=\"site-in\"><a class=\"site-name\" href=\"").Append(Encode(HomeHref)).Append("\">")
-            .Append(Encode(Name)).Append("</a>");
+            .Append(Logo(Brand?.Logo)).Append(Encode(Name)).Append("</a>");
         var languages = (Alternates ?? []).Where(a => a.Language != Alternate.Default).ToList();
         if (languages.Count > 1)
         {
@@ -83,7 +85,7 @@ public sealed record SiteFrame(string Name, string HomeHref, string Culture, IRe
     public string Footer()
     {
         var text = SiteText.For(Culture);
-        var html = new StringBuilder("<footer class=\"site-foot\"><div class=\"site-in\"><span class=\"site-name\">").Append(Encode(Name))
+        var html = new StringBuilder("<footer class=\"site-foot\"><div class=\"site-in\"><span class=\"site-name\">").Append(Logo(Brand?.DarkLogo ?? Brand?.Logo)).Append(Encode(Name))
             .Append("</span><nav aria-label=\"").Append(Encode(text.SiteLinks)).Append("\"><ul>");
         foreach (var entry in Menu(text))
             html.Append("<li><a href=\"").Append(Encode(entry.Url!)).Append("\">").Append(Encode(entry.Name)).Append("</a></li>");
@@ -91,6 +93,9 @@ public sealed record SiteFrame(string Name, string HomeHref, string Culture, IRe
             html.Append("<li><a href=\"").Append(Encode(feed)).Append("\">RSS</a></li>");
         return html.Append("</ul></nav></div></footer>").ToString();
     }
+
+    /// <summary>The logo; the name follows it, so it says nothing to a screen reader.</summary>
+    private static string Logo(string? href) => href is null ? "" : "<img class=\"site-logo\" src=\"" + Encode(href) + "\" alt=\"\">";
 
     private IEnumerable<Crumb> Menu(SiteText text) => [new(text.Home, HomeHref), .. Sections ?? []];
 

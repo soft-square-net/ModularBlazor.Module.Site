@@ -60,6 +60,7 @@ public sealed class PublicRouteTests : IAsyncLifetime
         services.AddSingleton<DefaultTemplate>();
         services.AddScoped<ISiteFormats, SiteFormatsReader>();
         services.AddScoped<ISiteSeo, SeoSiteSource>();
+        services.AddScoped<soft.square.net.WebApi.Modules.Site.UseCases.Brand.ISiteBrand, soft.square.net.WebApi.Modules.Site.Infrastructure.Files.BrandFolder>();
         services.AddSingleton<SeoMemory>();
         services.AddScoped<SiteSeoReader>();
         services.AddSingleton<IEnvironmentIndexing>(_indexing);
@@ -641,12 +642,13 @@ public sealed class PublicRouteTests : IAsyncLifetime
     public async Task TheRouteIsAnonymousAndAnswersOnlyReads()
     {
         var endpoints = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
-        // Every route is anonymous: the site's pages, the three calls the header-bidding script makes, and the four of the newsletter pages.
+        // Every route is anonymous: the site's pages, the three calls the header-bidding script makes, the four of the newsletter pages, and the brand files.
         endpoints.ShouldAllBe(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() != null);
         // The public page and the module pages' post form share one address: they differ by method.
         var methods = endpoints.GroupBy(e => e.RoutePattern.RawText!).ToDictionary(g => g.Key, g => g.SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods).ToArray());
         methods.Keys.ShouldBe(["/api/site/web/{**path}", "/api/site/web/_ads/floors", "/api/site/web/_ads/currency.json", "/api/site/web/_ads/analytics",
-            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe", "/api/site/web/preview/{token}"], ignoreOrder: true);
+            "/api/site/web/_ads/house", "/api/site/web/_ads/house-events", "/api/site/web/_ads/media/{id:int}", "/api/site/web/_ads/plan", "/api/site/web/_ads/video-events", "/api/site/web/_audience/confirm", "/api/site/web/_audience/unsubscribe", "/api/site/web/_audience/withdraw-ad-id", "/api/site/web/_audience/subscribe", "/api/site/web/preview/{token}", "/api/site/web/_brand/{file}"], ignoreOrder: true);
+        methods["/api/site/web/_brand/{file}"].ShouldBe(["GET", "HEAD"], ignoreOrder: true);
         methods["/api/site/web/preview/{token}"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/confirm"].ShouldBe(["GET"]);
         methods["/api/site/web/_audience/subscribe"].ShouldBe(["POST"]);

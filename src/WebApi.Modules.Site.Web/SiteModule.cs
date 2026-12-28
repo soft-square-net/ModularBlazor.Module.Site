@@ -33,6 +33,8 @@ public sealed class SiteModule : IRuntimeModule
             ["Site:ListStylesheets"] = SiteOptions.DefaultListStylesheets,
             // The site's header, footer and dark colors on post pages too.
             ["Site:PostFrame"] = "true",
+            // The folder with each tenant's logo, icon, stylesheet and fonts, {folder}/{tenant id}/ (empty: the plain look).
+            ["Site:BrandFolder"] = "",
             ["Site:ListPageSize"] = "20",
             ["Site:PublicBaseUrl"] = "",
             ["Site:RequestTimeoutSeconds"] = "10",
