@@ -14,7 +14,7 @@ public sealed record FrameLink(string Name, string Url, IReadOnlyList<FrameLink>
 /// </summary>
 /// <param name="Name">The site's name.</param>
 /// <param name="HomeHref">The home page in the page's language.</param>
-/// <param name="Alternates">The page in its languages; fewer than two: no switcher.</param>
+/// <param name="Alternates">The page in its languages, in the order they are shown; fewer than two: no switcher.</param>
 /// <param name="Sections">The menu of every page, two levels; null or empty: no menu.</param>
 /// <param name="Current">The page's own path: its menu entry is marked.</param>
 /// <param name="FeedHref">The site's RSS feed; null: none.</param>
@@ -43,7 +43,9 @@ public sealed record SiteFrame(string Name, string HomeHref, string Culture, IRe
         ".site-head>.site-in:first-child{min-height:4rem}" +
         ":is(.site-head,.site-foot) a{color:inherit;text-decoration:none}:is(.site-head,.site-foot) a:hover{text-decoration:underline}" +
         ".site-name{font-family:var(--site-display);font-weight:700;font-size:1.625rem;line-height:1.4}" +
-        ":is(.site-head,.site-foot) ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;font-size:.9375rem}" +
+        ":is(.site-head,.site-foot) ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 1.25rem;font-size:.9375rem}" +
+        // Tall enough to tap.
+        ".site-langs :is(a,span),.site-foot nav a{display:block;padding-block:.625rem}.site-crumbs a{display:inline-block;padding-block:.25rem;margin-block:-.25rem}" +
         ".site-menu{border-block-start:1px solid var(--site-line)}.site-menu ul{flex-wrap:nowrap;overflow-x:auto;gap:1.5rem}" +
         ".site-menu a{display:block;padding-block:.75rem;font-weight:600;white-space:nowrap;border-block-end:3px solid transparent}" +
         ".site-menu a[aria-current]{border-color:var(--site-brand)}.site-menu a:hover{text-decoration:none;color:var(--site-brand)}" +
@@ -62,7 +64,9 @@ public sealed record SiteFrame(string Name, string HomeHref, string Culture, IRe
         "&>.site-more{position:relative}" +
         "& .site-sub{flex-flow:column;overflow:visible;inset-inline:-1rem auto;inline-size:max-content;min-inline-size:11rem;max-inline-size:18rem;border:1px solid var(--site-line)}" +
         "&>.site-more:nth-child(n+6)>.site-sub{inset-inline:auto 0}}}" +
-        ".site-foot{margin-block-start:3rem;padding-block:2rem;background:var(--site-dark);color:var(--site-on-dark)}";
+        ".site-foot{margin-block-start:3rem;padding-block:2rem;background:var(--site-dark);color:var(--site-on-dark)}" +
+        // Widgets after a designed post stand in the body itself: as wide as the post, off the screen's edge.
+        "body>.mud-widget{box-sizing:border-box;max-width:75rem;margin-inline:auto;padding-inline:1rem}";
 
     /// <summary>The header: the site's name, and the page in its other languages.</summary>
     public string Header()

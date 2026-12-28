@@ -26,6 +26,9 @@ public sealed partial class ListPageTests
         _source.Lists[("en", SiteListKind.Term, "politics")] = Samples.List("en", 2, Politics);
         _source.Lists[("ar", SiteListKind.Term, "politics")] = Samples.List("ar", 2, PoliticsAr);
         _source.Lists[("en", SiteListKind.Term, "12")] = Samples.List("en", 2, Politics);
+        _source.Lists[("ar", SiteListKind.Term, "12")] = Samples.List("ar", 2, PoliticsAr);
+        _source.Lists[("en", SiteListKind.Concept, "kw-9")] = Samples.List("en", 2, Metro);
+        _source.Lists[("ar", SiteListKind.Concept, "kw-9")] = Samples.List("ar", 2, MetroAr);
         _source.Lists[("en", SiteListKind.Concept, "cairo-metro")] = Samples.List("en", 2, Metro);
         _source.Lists[("ar", SiteListKind.Concept, "cairo-metro")] = Samples.List("ar", 2, MetroAr);
     }
@@ -135,7 +138,7 @@ public sealed partial class ListPageTests
         page.Body.ShouldContain("<link rel=\"alternate\" type=\"application/atom+xml\" title=\"Daily – Atom\" href=\"/en/atom.xml\">");
         page.Body.ShouldContain("<h1>Daily</h1>");
         page.Body.ShouldContain("data-df-display=\"card\"");
-        page.Body.ShouldNotContain("site-crumbs");
+        page.Body.ShouldNotContain("class=\"site-crumbs\"");
         page.NoIndex.ShouldBeFalse();
         _source.Calls.ShouldContain("lists en All  1 20 card");
 
@@ -156,7 +159,8 @@ public sealed partial class ListPageTests
         page.Status.ShouldBe(200);
         page.Body.ShouldContain("<title>Daily – page 2</title>");
         page.Body.ShouldContain("<link rel=\"canonical\" href=\"https://news.example/en/?page=2\">");
-        page.Body.ShouldNotContain("hreflang=");
+        page.Body.ShouldNotContain("rel=\"alternate\" hreflang=");
+        page.Body.ShouldContain("<a href=\"https://news.example/ar/\" hreflang=\"ar\" lang=\"ar\">"); // the switcher, to the first page
         page.Body.ShouldContain("<a rel=\"prev\" href=\"/en/\">Previous</a><span>Page 2</span></nav>");
         _source.Calls.ShouldContain("lists en All  2 2 card");
         _seo.Calls.ShouldContain("head home en 2");
@@ -205,6 +209,30 @@ public sealed partial class ListPageTests
         crumbs[0].GetProperty("item").GetString().ShouldBe("https://news.example/en/");
         crumbs[1].GetProperty("name").GetString().ShouldBe("Politics");
         ld.GetProperty("mainEntity").GetProperty("@type").GetString().ShouldBe("ItemList");
+    }
+
+    private const string Switcher = "<nav class=\"site-langs\"";
+
+    /// <summary>The slug of the other language is used, and the head says nothing: the lists are not translations.</summary>
+    [Fact]
+    public async Task ASectionOrTagLinksItsOtherLanguagesInTheHeaderOnly()
+    {
+        _source.Lists[("ar", SiteListKind.Term, "12")] = Samples.List("ar", 2, PoliticsAr with { Slug = "siyasa" });
+
+        var section = (await Get("en/politics")).Body;
+        section.ShouldContain("<li><a href=\"https://news.example/ar/siyasa\" hreflang=\"ar\" lang=\"ar\">العربية</a></li><li><span aria-current=\"true\" lang=\"en\">");
+        section.ShouldNotContain("rel=\"alternate\" hreflang=");
+        (await Get("en/tags/cairo-metro")).Body.ShouldContain("<a href=\"https://news.example/ar/tags/cairo-metro\" hreflang=\"ar\"");
+    }
+
+    [Fact]
+    public async Task ALanguageWithoutTheListsPageIsNotLinked()
+    {
+        _source.Lists[("ar", SiteListKind.Term, "12")] = Samples.List("ar", 0, PoliticsAr); // no posts, and not in the menu: 404 there
+        _source.Lists.Remove(("ar", SiteListKind.Concept, "kw-9"));
+
+        (await Get("en/politics")).Body.ShouldNotContain(Switcher);
+        (await Get("en/tags/cairo-metro")).Body.ShouldNotContain(Switcher);
     }
 
     [Fact]
