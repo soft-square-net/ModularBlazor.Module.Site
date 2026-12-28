@@ -13,8 +13,8 @@ namespace soft.square.net.WebApi.Modules.Site.Web;
 /// number or the route is not found), and the ads in videos: <c>GET /_ads/plan</c> (a video's ad plan, its known parameters
 /// passed on; a 204 is "no ads"; never cached, whatever the answer) and <c>POST /_ads/video-events</c> (the player's report). Each goes to the tenant's Ads Server with the CDN's country header; the answer's status, body
 /// (bytes as they are, so a picture is as good as JSON), content type, <c>Cache-Control</c> and <c>Vary</c> are kept (the decision
-/// is the Ads Server's <c>private, no-store</c>). A redirect from the Ads Server is never passed on: it is followed on the server
-/// only to the gateway's own origin, anything else is a 502. Posts are at most 8 KB, the player's report 32 KB (413). No Ads Server, or ads off for the
+/// is the Ads Server's <c>private, no-store</c>). A redirect from the Ads Server is followed on the server
+/// only to the gateway's own origin; a picture Storage keeps in a store of its own (S3) is a 302 there, and anything else is a 502. Posts are at most 8 KB, the player's report 32 KB (413). No Ads Server, or ads off for the
 /// site: 404. A failing one: 503.
 /// </summary>
 public static class AdsProxy
@@ -102,6 +102,7 @@ public static class AdsProxy
             response.Headers.XContentTypeOptions = "nosniff";
             if (reply.CacheControl is { } cache) response.Headers.CacheControl = cache;
             if (reply.Vary is { } vary) response.Headers.Vary = vary;
+            if (reply.Location is { } location) response.Headers.Location = location;
             if (reply.Body.Length == 0 || reply.ContentType is null) return;
             response.ContentType = reply.ContentType;
             response.ContentLength = reply.Body.Length;
