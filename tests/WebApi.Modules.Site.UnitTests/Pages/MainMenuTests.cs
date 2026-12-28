@@ -78,6 +78,58 @@ public class MainMenuTests
         (await Nav(clock: later)).ShouldContain("Football");
     }
 
+    [Theory]
+    [InlineData("en/tennis", "tennis")]
+    [InlineData("en/tennis", "7")] // the menu may name a section by its id
+    [InlineData("ar/tennis", "tennis")]
+    public async Task ASectionInTheMenuWithNoPostsSaysSo(string path, string term)
+    {
+        _templates.Menu = new SiteMenu([new("sport", "Sport", [new(term, "Tennis", [])])]);
+        NoPosts();
+
+        var page = await Get(path);
+
+        page.Status.ShouldBe(200);
+        page.NoIndex.ShouldBeTrue();
+        page.Body.ShouldContain("<h1>Tennis</h1><p>" + (path.StartsWith("ar") ? "لا توجد مواد في هذا القسم بعد." : "There are no posts in this section yet.") + "</p>");
+        page.Body.ShouldNotContain("<ul class=\"site-list\">");
+        page.Body.ShouldNotContain("/tennis/feed.xml");
+        (await Get(path, "2")).Status.ShouldBe(404);
+    }
+
+    [Fact]
+    public async Task ASectionWithNoPostsSaysSoInItsTemplateToo()
+    {
+        _templates.Menu = Menu();
+        _templates.Pages["section"] = new PageLayout([[new(RegionTypes.Main, 12)]]);
+        NoPosts();
+
+        var page = await Get("en/tennis");
+
+        page.Status.ShouldBe(200);
+        page.Body.ShouldContain("There are no posts in this section yet.");
+        page.Body.ShouldNotContain("<ul class=\"site-list\">");
+    }
+
+    [Fact]
+    public async Task ASectionWithNoPostsThatIsNotInTheMenuIsNotFound()
+    {
+        _templates.Menu = new SiteMenu([new("culture", "Culture", [])]);
+        NoPosts();
+
+        (await Get("en/tennis")).Status.ShouldBe(404);
+    }
+
+    private void NoPosts()
+    {
+        foreach (var language in new[] { "en", "ar" })
+            _source.Lists[(language, SiteListKind.Term, "tennis")] = Samples.List(language, 0, new SiteSubject("7", "Tennis", "tennis"));
+    }
+
+    private Task<SiteResponse> Get(string path, string? page = null) =>
+        Samples.Pages(_source, templates: _templates, templatesMemory: _memory)
+            .GetAsync(new SiteRequest(path, BaseUrl: "https://news.example") { Page = page }, TestContext.Current.CancellationToken);
+
     [Fact]
     public void TheAnswerIsReadAsItIsAndBounded()
     {

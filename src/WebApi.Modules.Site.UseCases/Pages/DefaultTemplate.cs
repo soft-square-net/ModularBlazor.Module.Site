@@ -178,7 +178,8 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         html.Append("<h1>").Append(Encode(page.Heading)).Append("</h1>");
         if (page.Intro is { Length: > 0 } intro) html.Append("<p class=\"site-intro\">").Append(Encode(intro)).Append("</p>");
         Links(html, page);
-        ListItems(html, page.Items, 2);
+        if (page.Empty is { } none) Plain(html, none);
+        else ListItems(html, page.Items, 2);
         Pager(html, page, text);
         if (page.Widgets?.Html(WidgetAreas.HomeAfterList) is { } afterList) html.Append(afterList);
         html.Append("</main>");
@@ -212,6 +213,7 @@ public sealed partial class DefaultTemplate(RichTextSanitizer sanitizer)
         {
             foreach (var (region, items, _) in layout.SelectMany(r => r))
                 if (region.Type != RegionTypes.Main) continue;
+                else if (page.Empty is { } none) Plain(cell, none);
                 else if (region.Block is { } block) ListBlocks.Write(cell, block, null, null, items, page.Culture);
                 else ListItems(cell, items, 2);
             Pager(cell, page, text);
@@ -510,6 +512,9 @@ public sealed class ListPageModel
     public required string Canonical { get; init; }
     public bool NoIndex { get; init; }
     public required IReadOnlyList<SiteListEntry> Items { get; init; }
+
+    /// <summary>What a page that has no posts yet says in place of its list; null: the list is written.</summary>
+    public string? Empty { get; init; }
     public int Page { get; init; } = 1;
     public int Pages { get; init; } = 1;
     public string? Previous { get; init; }
